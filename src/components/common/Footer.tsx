@@ -65,9 +65,11 @@ export function Footer() {
 
         <div className="mt-12 pt-8 border-t flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
           <p>© {new Date().getFullYear()} unirny Platform. Tüm hakları saklıdır.</p>
-          <div className="flex gap-4">
-            <Link href="/terms" className="hover:text-foreground">Kullanım Koşulları</Link>
-            <Link href="/privacy" className="hover:text-foreground">Gizlilik Politikası</Link>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <Link href="/legal/kvkk" className="hover:text-foreground transition-colors">KVKK Aydınlatma Metni</Link>
+            <Link href="/legal/terms" className="hover:text-foreground transition-colors">Kullanım Koşulları</Link>
+            <Link href="/legal/privacy" className="hover:text-foreground transition-colors">Gizlilik Politikası</Link>
+            <Link href="/legal/cookies" className="hover:text-foreground transition-colors">Çerez Politikası</Link>
           </div>
         </div>
       </div>
