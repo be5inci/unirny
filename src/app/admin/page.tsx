@@ -135,6 +135,22 @@ export default function AdminPage() {
     checkAdminAccess();
   }, [router, supabase]);
 
+  async function fetchUsers() {
+    const { data: usersData, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('Kullanıcı listesi yükleme hatası:', error);
+      return;
+    }
+
+    if (usersData) {
+      setUsers(usersData);
+    }
+  }
+
   // 2. Admin Verilerini Yükleme
   async function loadData() {
     setLoading(true);
@@ -385,8 +401,16 @@ export default function AdminPage() {
 
   // --- 5. Moderation Actions (Rol Hiyerarşisi: super_admin > admin > user > viewer) ---
   const handleUpdateRole = async (userId: string, newRole: string) => {
+    if (!userId) {
+      toast.error('Geçersiz kullanıcı kimliği.');
+      return;
+    }
+
     const targetUser = users.find(u => u.id === userId);
-    
+    if (targetUser?.platform_role === newRole) {
+      return;
+    }
+
     // Normal adminler super_admin olan birinin rolünü değiştiremez
     if (targetUser?.platform_role === 'super_admin' && !isSuperAdmin) {
       toast.error('Normal yöneticiler, süper yöneticinin rolünü değiştiremez.');
@@ -399,16 +423,30 @@ export default function AdminPage() {
       return;
     }
 
-    const { error: rpcError } = await supabase.rpc('admin_update_user_role', { target_id: userId, new_role: newRole });
-    if (rpcError) {
-      const { error: tableError } = await supabase.from('profiles').update({ platform_role: newRole }).eq('id', userId);
-      if (tableError) {
-        toast.error('Rol güncellenemedi: ' + tableError.message);
+    setActionLoadingId(userId);
+    try {
+      const { error } = await supabase.rpc('update_user_platform_role', {
+        target_user_id: userId,
+        new_role: newRole,
+      });
+
+      if (error) {
+        toast.error('Rol güncellenemedi: ' + error.message);
         return;
       }
+
+      setUsers(prevUsers =>
+        prevUsers.map(u =>
+          u.id === userId ? { ...u, platform_role: newRole } : u
+        )
+      );
+      toast.success('Kullanıcı rolü güncellendi.');
+      await fetchUsers();
+    } catch (err: any) {
+      toast.error('Rol güncellenemedi: ' + (err?.message || 'Bilinmeyen bir hata oluştu.'));
+    } finally {
+      setActionLoadingId(null);
     }
-    toast.success('Kullanıcı rolü güncellendi.');
-    loadData();
   };
 
   // --- 5.1. Delete User (Sadece Super Admin) ---
@@ -1061,6 +1099,7 @@ export default function AdminPage() {
                                   </span>
                                 ) : (
                                   <Select 
+                                    disabled={actionLoadingId === u.id}
                                     value={
                                       u.platform_role === 'super_admin' 
                                         ? 'super_admin' 
