@@ -178,11 +178,11 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
   const pendingRequests = groupMembers.filter((m) => m.status === 'Pending');
 
   async function toggleGroupStatus() {
-    if (!currentUser || (!isOwner && !isFounderMember && !isAdminRole) || isTogglingStatus) return;
     if (currentUserRole === 'viewer') {
       toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
       return;
     }
+    if (!currentUser || (!isOwner && !isFounderMember && !isAdminRole) || isTogglingStatus) return;
     setIsTogglingStatus(true);
 
     const nextIsOpen = !isOpen;
@@ -218,11 +218,11 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   async function handleDeleteGroup() {
-    if (!canDeleteGroup || isDeleting) return;
     if (currentUserRole === 'viewer') {
       toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
       return;
     }
+    if (!canDeleteGroup || isDeleting) return;
     const confirmed = window.confirm('Bu topluluğu silmek istediğinize emin misiniz?');
     if (!confirmed) return;
 
@@ -255,11 +255,11 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
   }
 
   async function handleUpdateGroupApproval(newStatus: 'approved' | 'rejected') {
-    if (!isAdminRole || isUpdatingApproval) return;
     if (currentUserRole === 'viewer') {
       toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
       return;
     }
+    if (!isAdminRole || isUpdatingApproval) return;
     setIsUpdatingApproval(true);
     try {
       const { error } = await supabase
