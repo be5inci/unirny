@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader2, Trash2, UserPlus, Clock, CheckCircle2 } from 'lucide-react';
+import { Loader2, Trash2, UserPlus, Clock, CheckCircle2, GraduationCap, Building2, Target, Users } from 'lucide-react';
 import {
   Form,
   FormControl,
@@ -27,6 +27,9 @@ import { createClient } from '@/utils/supabase/client';
 const groupSchema = z.object({
   name: z.string().min(3, { message: 'Topluluk adı en az 3 karakter olmalıdır.' }),
   category: z.string().min(2, { message: 'Kategori belirtilmelidir.' }),
+  university: z.string().min(2, { message: 'Üniversite adı belirtilmelidir.' }),
+  faculty: z.string().min(2, { message: 'Fakülte adı belirtilmelidir.' }),
+  purpose: z.string().min(10, { message: 'Topluluk amacı en az 10 karakter olmalıdır.' }),
   description: z.string().min(10, { message: 'Açıklama en az 10 karakter olmalıdır.' }),
 });
 
@@ -42,6 +45,10 @@ export default function GroupsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
+  const [profileDefaults, setProfileDefaults] = useState<{ university: string; faculty: string }>({
+    university: '',
+    faculty: '',
+  });
   const supabase = createClient();
 
   const form = useForm<GroupFormValues>({
@@ -49,6 +56,9 @@ export default function GroupsPage() {
     defaultValues: {
       name: '',
       category: '',
+      university: '',
+      faculty: '',
+      purpose: '',
       description: '',
     },
   });
@@ -63,7 +73,7 @@ export default function GroupsPage() {
       const [{ data: profile }, { data: myMemberships }] = await Promise.all([
         supabase
           .from('profiles')
-          .select('platform_role')
+          .select('platform_role, university, faculty')
           .eq('id', user.id)
           .single(),
         supabase
@@ -74,6 +84,10 @@ export default function GroupsPage() {
 
       const role = profile?.platform_role || 'user';
       setCurrentUserRole(role);
+      setProfileDefaults({
+        university: profile?.university || '',
+        faculty: profile?.faculty || '',
+      });
       if (role === 'admin' || role === 'super_admin') {
         userIsAdmin = true;
       }
@@ -87,6 +101,7 @@ export default function GroupsPage() {
       setMemberships(membershipMap);
     } else {
       setCurrentUserRole(null);
+      setProfileDefaults({ university: '', faculty: '' });
       setMemberships({});
     }
 
@@ -127,22 +142,65 @@ export default function GroupsPage() {
     }
 
     setIsSubmitting(true);
+    const trimmedPayload = {
+      name: data.name.trim(),
+      category: data.category.trim(),
+      university: data.university.trim(),
+      faculty: data.faculty.trim(),
+      purpose: data.purpose.trim(),
+      description: data.description.trim(),
+      owner_id: user.id,
+      is_open: true,
+      status: 'pending',
+      members_count: 1,
+    };
+
+    // Optimistic UI: Yeni topluluğu yerel listeye anında ekle
+    const tempId = `temp-${Date.now()}`;
+    const optimisticGroup = {
+      id: tempId,
+      ...trimmedPayload,
+      created_at: new Date().toISOString(),
+    };
+    const prevMemberships = { ...memberships };
+
+    setGroups((prev) => [optimisticGroup, ...prev]);
+    setMemberships((prev) => ({
+      ...prev,
+      [tempId]: { status: 'Approved', role: 'Kurucu' },
+    }));
+    setOpen(false);
+    form.reset({
+      name: '',
+      category: '',
+      university: profileDefaults.university,
+      faculty: profileDefaults.faculty,
+      purpose: '',
+      description: '',
+    });
+
     try {
-      // groups tablosuna kayıt atılırken: owner_id, is_open ve status: 'pending' olarak gönder
-      const { data: newGroup, error: groupError } = await supabase.from('groups').insert({
-        name: data.name,
-        category: data.category,
-        description: data.description,
-        owner_id: user.id,
-        is_open: true,
-        status: 'pending',
-        members_count: 1
-      }).select().single();
+      const { data: newGroup, error: groupError } = await supabase
+        .from('groups')
+        .insert(trimmedPayload)
+        .select()
+        .single();
 
       if (groupError || !newGroup) {
+        setGroups((prev) => prev.filter((g) => g.id !== tempId));
+        setMemberships(prevMemberships);
         toast.error('Topluluk oluşturulurken bir hata oluştu: ' + (groupError?.message || ''));
         return;
       }
+
+      // Geçici kaydı veritabanından dönen gerçek kayıtla değiştir
+      setGroups((prev) => prev.map((g) => (g.id === tempId ? newGroup : g)));
+      setMemberships((prev) => {
+        const next = { ...prev };
+        delete next[tempId];
+        next[newGroup.id] = { status: 'Approved', role: 'Kurucu' };
+        return next;
+      });
 
       // Kurucuyu otomatik olarak group_members tablosuna da üye olarak kaydet
       const { error: memberError } = await supabase.from('group_members').insert({
@@ -156,11 +214,10 @@ export default function GroupsPage() {
         toast.error('Topluluk oluşturuldu fakat kurucu üye kaydı yapılamadı: ' + memberError.message);
       } else {
         toast.success('Topluluk başvurunuz alındı! Yöneticilerimiz inceledikten sonra onaylanacaktır.');
-        setOpen(false);
-        form.reset();
-        loadGroups();
       }
     } catch (err: any) {
+      setGroups((prev) => prev.filter((g) => g.id !== tempId));
+      setMemberships(prevMemberships);
       toast.error('Bir hata oluştu: ' + (err?.message || 'Lütfen tekrar deneyin.'));
     } finally {
       setIsSubmitting(false);
@@ -303,6 +360,16 @@ export default function GroupsPage() {
             toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
             return;
           }
+          if (val) {
+            form.reset({
+              name: '',
+              category: '',
+              university: profileDefaults.university,
+              faculty: profileDefaults.faculty,
+              purpose: '',
+              description: '',
+            });
+          }
           setOpen(val);
         }}>
           <DialogTrigger render={<Button onClick={(e) => {
@@ -311,7 +378,7 @@ export default function GroupsPage() {
               toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
             }
           }}>+ Topluluk Oluştur</Button>} />
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
             <DialogHeader>
               <DialogTitle>Yeni Topluluk Oluştur</DialogTitle>
               <DialogDescription>Ortak ilgi alanlarına sahip insanları bir araya getirin.</DialogDescription>
@@ -323,7 +390,7 @@ export default function GroupsPage() {
                   name="name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Topluluk Adı</FormLabel>
+                      <FormLabel>Topluluk Adı *</FormLabel>
                       <FormControl>
                         <Input placeholder="Örn: Yapay Zeka Araştırmaları" {...field} />
                       </FormControl>
@@ -336,9 +403,54 @@ export default function GroupsPage() {
                   name="category"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Kategori</FormLabel>
+                      <FormLabel>Kategori *</FormLabel>
                       <FormControl>
                         <Input placeholder="Örn: Teknoloji" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormField
+                    control={form.control}
+                    name="university"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Üniversite Adı *</FormLabel>
+                        <FormControl>
+                          <Input placeholder="Örn: Ankara Yıldırım Beyazıt Üniversitesi" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="faculty"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Fakülte Adı *</FormLabel>
+                        <FormControl>
+                          <Input placeholder="Örn: Siyasal Bilgiler Fakültesi / Tıp Fakültesi" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                <FormField
+                  control={form.control}
+                  name="purpose"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Topluluk Amacı *</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          placeholder="Topluluğun kuruluş amacı ve hedeflerini yazın..."
+                          rows={2}
+                          {...field}
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -349,9 +461,9 @@ export default function GroupsPage() {
                   name="description"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Açıklama</FormLabel>
+                      <FormLabel>Açıklama *</FormLabel>
                       <FormControl>
-                        <Textarea placeholder="Bu topluluğun amacı nedir? Kimler katılmalı?" {...field} />
+                        <Textarea placeholder="Bu topluluk neler yapar? Kimler katılmalı?" rows={3} {...field} />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -389,6 +501,7 @@ export default function GroupsPage() {
             const isOpen = group.is_open !== false;
             const isPendingApproval = group.status === 'pending';
             const isRejected = group.status === 'rejected';
+            const isFounderOwner = Boolean(currentUser?.id && group.owner_id === currentUser.id);
             const isOwner = Boolean(currentUser?.id && (group.owner_id === currentUser.id || group.creator_id === currentUser.id));
             const membership = memberships[group.id];
             const isApprovedMember = isOwner || membership?.status === 'Approved';
@@ -404,8 +517,8 @@ export default function GroupsPage() {
 
             return (
               <Card key={group.id} className="flex flex-col">
-                <CardHeader>
-                  <div className="flex justify-between items-start mb-2 gap-2 flex-wrap">
+                <CardHeader className="space-y-3">
+                  <div className="flex justify-between items-start gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <Badge>{group.category}</Badge>
                       {isPendingApproval && (
@@ -434,10 +547,45 @@ export default function GroupsPage() {
                         </Badge>
                       )}
                     </div>
-                    <span className="text-sm text-muted-foreground">{group.members_count || 0} Üye</span>
+                    {isFounderOwner && (
+                      <Badge variant="outline" className="text-xs font-medium shrink-0 gap-1">
+                        <Users className="w-3 h-3" />
+                        {group.members_count || 0} Üye
+                      </Badge>
+                    )}
                   </div>
-                  <CardTitle className="text-xl">{group.name}</CardTitle>
-                  <CardDescription className="line-clamp-2 mt-2">
+
+                  <div>
+                    <CardTitle className="text-xl">{group.name}</CardTitle>
+                    {(group.university || group.faculty) && (
+                      <div className="flex flex-wrap gap-1.5 mt-2">
+                        {group.university && (
+                          <Badge variant="secondary" className="text-[11px] font-normal gap-1 max-w-full">
+                            <GraduationCap className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{group.university}</span>
+                          </Badge>
+                        )}
+                        {group.faculty && (
+                          <Badge variant="outline" className="text-[11px] font-normal gap-1 max-w-full">
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{group.faculty}</span>
+                          </Badge>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {group.purpose && (
+                    <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
+                      <Target className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
+                      <p className="line-clamp-2">
+                        <span className="font-medium text-foreground">Amaç: </span>
+                        {group.purpose}
+                      </p>
+                    </div>
+                  )}
+
+                  <CardDescription className="line-clamp-2">
                     {group.description}
                   </CardDescription>
                 </CardHeader>

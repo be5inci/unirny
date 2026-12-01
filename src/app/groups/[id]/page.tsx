@@ -25,7 +25,10 @@ import {
   AlertCircle,
   UserPlus,
   Clock,
-  Users
+  Users,
+  GraduationCap,
+  Building2,
+  Target
 } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
 import {
@@ -147,6 +150,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
   }, [groupId, supabase]);
 
   const isAdminRole = currentUserRole === 'super_admin' || currentUserRole === 'admin';
+  const isFounderOwner = Boolean(currentUser?.id && group?.owner_id === currentUser.id);
   const isOwner = Boolean(
     currentUser?.id &&
       (currentUser.id === group?.owner_id || currentUser.id === group?.creator_id)
@@ -643,9 +647,34 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
               {isOpen ? 'Açık Topluluk' : 'Onaylı Katılım'}
             </Badge>
           </div>
-          <p className="text-muted-foreground text-sm">
-            {group.members_count ?? approvedMembers.length} Üye • {group.category}
-          </p>
+          <div className="flex items-center gap-2 flex-wrap text-muted-foreground text-sm">
+            <span>{group.category}</span>
+            {isFounderOwner && (
+              <>
+                <span>•</span>
+                <Badge variant="outline" className="text-xs font-medium gap-1">
+                  <Users className="w-3 h-3" />
+                  {group.members_count ?? approvedMembers.length} Üye
+                </Badge>
+              </>
+            )}
+          </div>
+          {(group.university || group.faculty) && (
+            <div className="flex items-center gap-2 flex-wrap mt-2.5">
+              {group.university && (
+                <Badge variant="secondary" className="text-xs font-normal gap-1.5 py-1">
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                  {group.university}
+                </Badge>
+              )}
+              {group.faculty && (
+                <Badge variant="outline" className="text-xs font-normal gap-1.5 py-1">
+                  <Building2 className="w-3.5 h-3.5 shrink-0" />
+                  {group.faculty}
+                </Badge>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -794,6 +823,34 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
           )}
         </div>
       </div>
+
+      {(group.purpose || group.description) && (
+        <Card className="mb-6">
+          <CardContent className="p-5 space-y-4">
+            {group.purpose && (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Target className="w-4 h-4 text-primary shrink-0" />
+                  <span>Topluluk Amacı</span>
+                </div>
+                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                  {group.purpose}
+                </p>
+              </div>
+            )}
+            {group.description && (
+              <div className={group.purpose ? 'pt-3 border-t space-y-1' : 'space-y-1'}>
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Hakkında
+                </span>
+                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                  {group.description}
+                </p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Admin Topluluk Yayın Onay / Red Paneli */}
       {isAdminRole && (
