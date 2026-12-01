@@ -99,8 +99,7 @@ function FeedContent() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
-  const [userRole, setUserRole] = useState<string | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [currentUserRole, setCurrentUserRole] = useState<'super_admin' | 'admin' | 'user' | 'viewer' | string | null>(null);
   
   // Tabs & Category State
   const [activeTab, setActiveTab] = useState('all'); // all, trending, liked, saved, my_posts
@@ -157,15 +156,7 @@ function FeedContent() {
         .single();
         
       setProfile(profileData || null);
-
-      if (profileData?.platform_role) {
-        setUserRole(profileData.platform_role);
-      }
-      if (profileData?.platform_role === 'admin' || profileData?.platform_role === 'super_admin') {
-        setIsAdmin(true);
-      } else {
-        setIsAdmin(false);
-      }
+      setCurrentUserRole(profileData?.platform_role || 'user');
 
       // Fetch user's saved/bookmarked post IDs
       const { data: bmData, error: bmErr } = await supabase
@@ -220,8 +211,7 @@ function FeedContent() {
       });
     } else {
       setProfile(null);
-      setUserRole(null);
-      setIsAdmin(false);
+      setCurrentUserRole(null);
       setUserStats({ totalPosts: 0, totalLikes: 0, totalSaved: 0 });
     }
 
@@ -390,7 +380,7 @@ function FeedContent() {
 
   const handlePostSubmit = async () => {
     if (!user) return toast.error('Gönderi paylaşmak için giriş yapmalısınız.');
-    if (userRole === 'viewer') {
+    if (currentUserRole === 'viewer') {
       return toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
     }
     if (!newPostContent.trim() && !mediaFile && !pollEnabled) return toast.error('Lütfen bir içerik ekleyin.');
@@ -507,7 +497,7 @@ function FeedContent() {
 
   const handleVote = async (pollId: string, optionId: string) => {
     if (!user) return toast.error('Oy vermek için giriş yapmalısınız.');
-    if (userRole === 'viewer') {
+    if (currentUserRole === 'viewer') {
       return toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
     }
     const { error } = await supabase.from('poll_votes').insert({
@@ -525,7 +515,7 @@ function FeedContent() {
   // Bookmark (Kaydet) Toggle
   const handleBookmarkToggle = async (postId: string, isSaved: boolean) => {
     if (!user) return toast.error('Kaydetmek için giriş yapmalısınız.');
-    if (userRole === 'viewer') {
+    if (currentUserRole === 'viewer') {
       return toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
     }
 
@@ -571,7 +561,7 @@ function FeedContent() {
 
   const handleLikeToggle = async (postId: string, currentlyLiked: boolean) => {
     if (!user) return toast.error('Beğenmek için giriş yapmalısınız.');
-    if (userRole === 'viewer') {
+    if (currentUserRole === 'viewer') {
       return toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
     }
 
@@ -602,32 +592,56 @@ function FeedContent() {
   };
 
   const handleDeletePost = async (postId: string) => {
-    if (userRole === 'viewer') {
+    if (currentUserRole === 'viewer') {
       return toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
     }
     const confirmDelete = window.confirm("Bu gönderiyi silmek istediğinize emin misiniz?");
     if (!confirmDelete) return;
 
-    if (isAdmin) {
-      const { error } = await supabase.rpc('admin_delete_post', { target_post_id: postId });
-      if (error) toast.error('Silinirken hata oluştu.');
-      else { 
-        toast.success('Gönderi silindi.'); 
-        loadData(); 
+    const deletedIndex = posts.findIndex(p => p.id === postId);
+    const deletedPost = deletedIndex !== -1 ? posts[deletedIndex] : null;
+    const prevStats = { ...userStats };
+
+    // Optimistic UI: Yerel state'ten anında kaldır
+    setPosts(prev => prev.filter(p => p.id !== postId));
+
+    if (deletedPost) {
+      setUserStats(prev => ({
+        totalPosts: deletedPost.author_id === user?.id ? Math.max(0, prev.totalPosts - 1) : prev.totalPosts,
+        totalLikes: deletedPost.author_id === user?.id ? Math.max(0, prev.totalLikes - (deletedPost.likesCount || 0)) : prev.totalLikes,
+        totalSaved: deletedPost.isSaved ? Math.max(0, prev.totalSaved - 1) : prev.totalSaved,
+      }));
+    }
+
+    const rollback = (message: string) => {
+      if (deletedPost) {
+        setPosts(prev => {
+          if (prev.some(p => p.id === postId)) return prev;
+          const next = [...prev];
+          const insertAt = Math.min(Math.max(deletedIndex, 0), next.length);
+          next.splice(insertAt, 0, deletedPost);
+          return next;
+        });
       }
-    } else {
+      setUserStats(prevStats);
+      toast.error(message);
+    };
+
+    try {
       const { error } = await supabase.from('posts').delete().eq('id', postId);
-      if (error) toast.error('Silinirken hata oluştu.');
-      else { 
-        toast.success('Gönderiniz silindi.'); 
-        loadData(); 
+      if (error) {
+        rollback('Gönderi silinemedi: ' + error.message);
+        return;
       }
+      toast.success('Gönderi silindi.');
+    } catch (err: any) {
+      rollback('Gönderi silinirken beklenmeyen bir hata oluştu: ' + (err?.message || 'Bilinmeyen hata'));
     }
   };
 
   const handleCommentSubmit = async (postId: string) => {
     if (!user) return toast.error('Yorum yapmak için giriş yapmalısınız.');
-    if (userRole === 'viewer') {
+    if (currentUserRole === 'viewer') {
       return toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
     }
     const content = newComments[postId]?.trim();
@@ -1080,7 +1094,10 @@ function FeedContent() {
                         </div>
                       </div>
 
-                      {(user?.id === post.author_id || isAdmin) && userRole !== 'viewer' && (
+                      {(user?.id === post.author_id ||
+                        currentUserRole === 'super_admin' ||
+                        currentUserRole === 'admin') &&
+                        currentUserRole !== 'viewer' && (
                         <Button 
                           variant="ghost" 
                           size="icon" 

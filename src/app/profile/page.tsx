@@ -189,6 +189,8 @@ export default function ProfilePage() {
                             <SelectItem value="2. Sınıf">2. Sınıf</SelectItem>
                             <SelectItem value="3. Sınıf">3. Sınıf</SelectItem>
                             <SelectItem value="4. Sınıf">4. Sınıf</SelectItem>
+                            <SelectItem value="5. Sınıf">5. Sınıf</SelectItem>
+                            <SelectItem value="6. Sınıf">6. Sınıf</SelectItem>
                             <SelectItem value="Yüksek Lisans">Yüksek Lisans</SelectItem>
                             <SelectItem value="Mezun">Mezun</SelectItem>
                           </SelectContent>

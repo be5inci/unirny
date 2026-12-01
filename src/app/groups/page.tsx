@@ -7,13 +7,13 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { toast } from 'sonner';
 
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { Card, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Trash2, UserPlus, Clock, CheckCircle2 } from 'lucide-react';
 import {
   Form,
   FormControl,
@@ -31,15 +31,17 @@ const groupSchema = z.object({
 });
 
 type GroupFormValues = z.infer<typeof groupSchema>;
+type MembershipStatus = 'Approved' | 'Pending';
 
 export default function GroupsPage() {
   const [groups, setGroups] = useState<any[]>([]);
+  const [memberships, setMemberships] = useState<Record<string, { status: MembershipStatus; role?: string }>>({});
+  const [joiningGroupId, setJoiningGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [userRole, setUserRole] = useState<string | null>(null);
+  const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
   const supabase = createClient();
 
   const form = useForm<GroupFormValues>({
@@ -58,18 +60,34 @@ export default function GroupsPage() {
 
     let userIsAdmin = false;
     if (user) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('platform_role')
-        .eq('id', user.id)
-        .single();
-      if (profile?.platform_role) {
-        setUserRole(profile.platform_role);
-      }
-      if (profile?.platform_role === 'admin' || profile?.platform_role === 'super_admin') {
+      const [{ data: profile }, { data: myMemberships }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('platform_role')
+          .eq('id', user.id)
+          .single(),
+        supabase
+          .from('group_members')
+          .select('group_id, status, role')
+          .eq('user_id', user.id),
+      ]);
+
+      const role = profile?.platform_role || 'user';
+      setCurrentUserRole(role);
+      if (role === 'admin' || role === 'super_admin') {
         userIsAdmin = true;
-        setIsAdmin(true);
       }
+
+      const membershipMap: Record<string, { status: MembershipStatus; role?: string }> = {};
+      (myMemberships || []).forEach((m: any) => {
+        if (m.status === 'Approved' || m.status === 'Pending') {
+          membershipMap[m.group_id] = { status: m.status, role: m.role };
+        }
+      });
+      setMemberships(membershipMap);
+    } else {
+      setCurrentUserRole(null);
+      setMemberships({});
     }
 
     const { data, error } = await supabase
@@ -97,13 +115,13 @@ export default function GroupsPage() {
 
   async function onSubmit(data: GroupFormValues) {
     const { data: { user } } = await supabase.auth.getUser();
-    
+
     if (!user) {
       toast.error('Lütfen önce giriş yapın');
       return;
     }
 
-    if (userRole === 'viewer') {
+    if (currentUserRole === 'viewer') {
       toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
       return;
     }
@@ -120,7 +138,7 @@ export default function GroupsPage() {
         status: 'pending',
         members_count: 1
       }).select().single();
-      
+
       if (groupError || !newGroup) {
         toast.error('Topluluk oluşturulurken bir hata oluştu: ' + (groupError?.message || ''));
         return;
@@ -131,21 +149,144 @@ export default function GroupsPage() {
         group_id: newGroup.id,
         user_id: user.id,
         role: 'Kurucu',
-        status: 'Approved' // Kurucu direkt onaylıdır
+        status: 'Approved'
       });
 
       if (memberError) {
-        toast.error('Topluluk oluşturuldu fakat kurucu üye kaydı yapılamadı.');
+        toast.error('Topluluk oluşturuldu fakat kurucu üye kaydı yapılamadı: ' + memberError.message);
       } else {
         toast.success('Topluluk başvurunuz alındı! Yöneticilerimiz inceledikten sonra onaylanacaktır.');
         setOpen(false);
         form.reset();
-        loadGroups(); // Listeyi güncelle
+        loadGroups();
       }
     } catch (err: any) {
       toast.error('Bir hata oluştu: ' + (err?.message || 'Lütfen tekrar deneyin.'));
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function handleJoinGroup(group: any) {
+    if (!currentUser) {
+      toast.error('Topluluğa katılmak için giriş yapmalısınız.');
+      return;
+    }
+    if (currentUserRole === 'viewer') {
+      toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
+      return;
+    }
+    if (joiningGroupId === group.id) return;
+
+    const isOpen = group.is_open !== false;
+    const targetStatus: MembershipStatus = isOpen ? 'Approved' : 'Pending';
+    const prevMemberships = { ...memberships };
+    const prevGroups = [...groups];
+    const nextCount = (group.members_count || 0) + 1;
+
+    setJoiningGroupId(group.id);
+
+    // Optimistic UI: üyelik durumunu (ve açık topluluksa üye sayacını) anında güncelle
+    setMemberships((prev) => ({
+      ...prev,
+      [group.id]: { status: targetStatus, role: 'Üye' },
+    }));
+
+    if (isOpen) {
+      setGroups((prev) =>
+        prev.map((g) => (g.id === group.id ? { ...g, members_count: nextCount } : g))
+      );
+    }
+
+    try {
+      const { error: memberError } = await supabase.from('group_members').insert({
+        group_id: group.id,
+        user_id: currentUser.id,
+        role: 'Üye',
+        status: targetStatus,
+      });
+
+      if (memberError) {
+        setMemberships(prevMemberships);
+        setGroups(prevGroups);
+        toast.error('Katılım işlemi başarısız: ' + memberError.message);
+        return;
+      }
+
+      if (isOpen) {
+        const { error: countError } = await supabase
+          .from('groups')
+          .update({ members_count: nextCount })
+          .eq('id', group.id);
+
+        if (countError) {
+          console.error('Üye sayacı güncelleme hatası:', countError);
+        }
+        toast.success('Topluluğa başarıyla katıldınız!');
+      } else {
+        const targetOwnerId = group.owner_id || group.creator_id;
+        if (targetOwnerId && targetOwnerId !== currentUser.id) {
+          await supabase.from('notifications').insert({
+            user_id: targetOwnerId,
+            type: 'group_request',
+            message: `${currentUser.email} "${group.name}" topluluğuna katılmak istiyor.`,
+            related_entity_id: group.id,
+          });
+        }
+        toast.success('Katılım isteğiniz gönderildi! Yönetici onayı bekleniyor.');
+      }
+    } catch (err: any) {
+      setMemberships(prevMemberships);
+      setGroups(prevGroups);
+      toast.error('Bir hata oluştu: ' + (err?.message || 'Lütfen tekrar deneyin.'));
+    } finally {
+      setJoiningGroupId(null);
+    }
+  }
+
+  async function handleDeleteGroup(groupId: string) {
+    if (!currentUser) return;
+    if (currentUserRole === 'viewer') {
+      toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
+      return;
+    }
+
+    const confirmed = window.confirm('Bu topluluğu silmek istediğinize emin misiniz?');
+    if (!confirmed) return;
+
+    const deletedIndex = groups.findIndex((g) => g.id === groupId);
+    const deletedGroup = deletedIndex !== -1 ? groups[deletedIndex] : null;
+
+    // Optimistic UI: Yerel state'ten anında kaldır
+    setGroups((prev) => prev.filter((g) => g.id !== groupId));
+
+    const rollback = (message: string) => {
+      if (deletedGroup) {
+        setGroups((prev) => {
+          if (prev.some((g) => g.id === groupId)) return prev;
+          const next = [...prev];
+          const insertAt = Math.min(Math.max(deletedIndex, 0), next.length);
+          next.splice(insertAt, 0, deletedGroup);
+          return next;
+        });
+      }
+      toast.error(message);
+    };
+
+    try {
+      const { error } = await supabase
+        .from('groups')
+        .delete()
+        .eq('id', groupId);
+
+      if (error) {
+        rollback('Topluluk silinemedi: ' + error.message);
+        return;
+      }
+
+      toast.success('Topluluk başarıyla silindi.');
+    } catch (err: any) {
+      rollback('Topluluk silinirken bir hata oluştu: ' + (err?.message || 'Lütfen tekrar deneyin.'));
     }
   }
 
@@ -156,16 +297,16 @@ export default function GroupsPage() {
           <h1 className="text-3xl font-bold tracking-tight">Topluluklar</h1>
           <p className="text-muted-foreground mt-1">İlgi alanlarınıza uygun topluluklara katılın ve tartışmalara dahil olun.</p>
         </div>
-        
+
         <Dialog open={open} onOpenChange={(val) => {
-          if (val && userRole === 'viewer') {
+          if (val && currentUserRole === 'viewer') {
             toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
             return;
           }
           setOpen(val);
         }}>
           <DialogTrigger render={<Button onClick={(e) => {
-            if (userRole === 'viewer') {
+            if (currentUserRole === 'viewer') {
               e.preventDefault();
               toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
             }
@@ -246,8 +387,20 @@ export default function GroupsPage() {
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {groups.map((group) => {
             const isOpen = group.is_open !== false;
-            const isPending = group.status === 'pending';
+            const isPendingApproval = group.status === 'pending';
             const isRejected = group.status === 'rejected';
+            const isOwner = Boolean(currentUser?.id && (group.owner_id === currentUser.id || group.creator_id === currentUser.id));
+            const membership = memberships[group.id];
+            const isApprovedMember = isOwner || membership?.status === 'Approved';
+            const isPendingMember = !isApprovedMember && membership?.status === 'Pending';
+
+            const canDeleteGroup =
+              currentUserRole !== 'viewer' &&
+              Boolean(
+                isOwner ||
+                  currentUserRole === 'super_admin' ||
+                  currentUserRole === 'admin'
+              );
 
             return (
               <Card key={group.id} className="flex flex-col">
@@ -255,7 +408,7 @@ export default function GroupsPage() {
                   <div className="flex justify-between items-start mb-2 gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <Badge>{group.category}</Badge>
-                      {isPending && (
+                      {isPendingApproval && (
                         <Badge className="bg-amber-500 hover:bg-amber-600 text-white font-medium">
                           Onay Bekliyor
                         </Badge>
@@ -266,8 +419,20 @@ export default function GroupsPage() {
                         </Badge>
                       )}
                       <Badge variant={isOpen ? 'outline' : 'secondary'}>
-                        {isOpen ? 'Katılıma Açık' : 'Katılımlara Kapalı'}
+                        {isOpen ? 'Açık Topluluk' : 'Onaylı Katılım'}
                       </Badge>
+                      {isApprovedMember && (
+                        <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-600/20">
+                          <CheckCircle2 className="w-3 h-3 mr-1" />
+                          Üyesin
+                        </Badge>
+                      )}
+                      {isPendingMember && (
+                        <Badge variant="outline" className="border-amber-500/40 text-amber-600 dark:text-amber-400">
+                          <Clock className="w-3 h-3 mr-1" />
+                          İstek Beklemede
+                        </Badge>
+                      )}
                     </div>
                     <span className="text-sm text-muted-foreground">{group.members_count || 0} Üye</span>
                   </div>
@@ -280,6 +445,34 @@ export default function GroupsPage() {
                   <Button render={<Link href={`/groups/${group.id}`} />} className="flex-1" variant="outline">
                     İncele
                   </Button>
+                  {currentUser && currentUserRole !== 'viewer' && !isApprovedMember && !isPendingMember && !isRejected && (
+                    <Button
+                      type="button"
+                      className="flex-1"
+                      disabled={joiningGroupId === group.id}
+                      onClick={() => handleJoinGroup(group)}
+                    >
+                      {joiningGroupId === group.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                      ) : (
+                        <UserPlus className="w-4 h-4 mr-1.5" />
+                      )}
+                      {isOpen ? 'Katıl' : 'İstek Gönder'}
+                    </Button>
+                  )}
+                  {canDeleteGroup && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 shrink-0"
+                      onClick={() => handleDeleteGroup(group.id)}
+                      title="Topluluğu Sil"
+                      aria-label="Topluluğu Sil"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  )}
                 </CardFooter>
               </Card>
             );
