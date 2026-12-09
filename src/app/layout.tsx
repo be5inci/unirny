@@ -4,6 +4,7 @@ import "./globals.css";
 import { Navbar } from "@/components/common/Navbar";
 import { Footer } from "@/components/common/Footer";
 import { CookieBanner } from "@/components/common/CookieBanner";
+import { PosterScanTracker } from "@/components/common/PosterScanTracker";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 
@@ -43,6 +44,7 @@ export default function RootLayout({
             {children}
           </main>
           <Footer />
+          <PosterScanTracker />
           <CookieBanner />
           <Toaster />
         </ThemeProvider>

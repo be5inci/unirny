@@ -23,8 +23,10 @@ import {
   Eye, 
   EyeOff,
   ShieldAlert,
-  Sparkles
+  Sparkles,
+  QrCode
 } from 'lucide-react';
+import { JuniorNightQrTab } from '@/components/admin/JuniorNightQrTab';
 
 export default function AdminPage() {
   const router = useRouter();
@@ -578,10 +580,14 @@ export default function AdminPage() {
       </div>
 
       <Tabs defaultValue="content" className="w-full">
-        <TabsList className={`grid w-full ${isSuperAdmin ? 'max-w-3xl grid-cols-4' : 'max-w-2xl grid-cols-3'}`}>
+        <TabsList className={`grid w-full ${isSuperAdmin ? 'max-w-4xl grid-cols-2 sm:grid-cols-5 h-auto sm:h-9' : 'max-w-3xl grid-cols-2 sm:grid-cols-4 h-auto sm:h-9'}`}>
           <TabsTrigger value="content">Vitrin & İçerik Yönetimi</TabsTrigger>
           <TabsTrigger value="moderation">Üye & Moderasyon</TabsTrigger>
           <TabsTrigger value="communities">Topluluklar ({groups.filter(g => g.status === 'pending').length} Bekleyen)</TabsTrigger>
+          <TabsTrigger value="qr" className="flex items-center gap-1.5">
+            <QrCode className="w-3.5 h-3.5" />
+            Junior Night QR
+          </TabsTrigger>
           {isSuperAdmin && (
             <TabsTrigger value="about" className="data-[state=active]:bg-purple-600 data-[state=active]:text-white font-medium">
               Hakkımızda Yönetimi
@@ -1270,7 +1276,14 @@ export default function AdminPage() {
         </TabsContent>
 
         {/* ======================================================== */}
-        {/* 4. HAKKIMIZDA YÖNETİMİ SEKMESİ (SADECE SUPER ADMIN)      */}
+        {/* 4. JUNIOR NIGHT QR & POSTER TAKİBİ SEKMESİ               */}
+        {/* ======================================================== */}
+        <TabsContent value="qr" className="mt-6">
+          <JuniorNightQrTab />
+        </TabsContent>
+
+        {/* ======================================================== */}
+        {/* 5. HAKKIMIZDA YÖNETİMİ SEKMESİ (SADECE SUPER ADMIN)      */}
         {/* ======================================================== */}
         {isSuperAdmin && (
           <TabsContent value="about" className="mt-6 space-y-6">
