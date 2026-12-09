@@ -12,13 +12,16 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  AlertTriangle,
   BarChart3,
   Copy,
   Download,
+  FileDown,
   Loader2,
   Plus,
   QrCode,
   RefreshCw,
+  RotateCcw,
   Trash2,
   Trophy,
 } from 'lucide-react';
@@ -29,6 +32,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 type QrScanRow = {
   id?: string | number;
@@ -59,6 +70,14 @@ function sanitizePosterCode(raw: string): string {
     .replace(/[^a-z0-9-_ğüşıöç]/gi, '');
 }
 
+function escapeCsvCell(value: string | number | null | undefined): string {
+  const str = String(value ?? '');
+  if (/[",\n\r;]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
 export function JuniorNightQrTab() {
   const supabase = useMemo(() => createClient(), []);
   const canvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
@@ -71,6 +90,8 @@ export function JuniorNightQrTab() {
   const [scans, setScans] = useState<QrScanRow[]>([]);
   const [loadingScans, setLoadingScans] = useState(true);
   const [scanError, setScanError] = useState<string | null>(null);
+  const [isResetting, setIsResetting] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
   const fetchScans = useCallback(async () => {
     setLoadingScans(true);
@@ -247,6 +268,100 @@ export function JuniorNightQrTab() {
     }
   };
 
+  const handleExportCsv = () => {
+    if (totalScans === 0) {
+      toast.error('Dışa aktarılacak tarama kaydı bulunmuyor.');
+      return;
+    }
+
+    try {
+      const headers = ['Sıra', 'Poster Kodu', 'Açıklama', 'Tarama Sayısı', 'Oran (%)', 'Son Tarama'];
+      const summaryRows = posterStats.map((stat, idx) => {
+        const share = totalScans > 0 ? Math.round((stat.count / totalScans) * 100) : 0;
+        const formattedDate = stat.lastScanAt
+          ? new Date(stat.lastScanAt).toLocaleString('tr-TR')
+          : '-';
+        return [
+          idx + 1,
+          stat.poster_code,
+          stat.label,
+          stat.count,
+          `${share}%`,
+          formattedDate,
+        ].map(escapeCsvCell).join(',');
+      });
+
+      const totalRow = ['', 'TOPLAM', '', totalScans, '100%', ''].map(escapeCsvCell).join(',');
+
+      const detailHeaders = ['Kayıt ID', 'Poster Kodu', 'Tarama Zamanı', 'Tarayıcı (User Agent)'];
+      const detailRows = scans.map((scan) => {
+        const scanTime = scan.created_at || scan.scanned_at;
+        return [
+          scan.id ?? '',
+          scan.poster_code ?? '',
+          scanTime ? new Date(scanTime).toLocaleString('tr-TR') : '',
+          scan.user_agent ?? '',
+        ].map(escapeCsvCell).join(',');
+      });
+
+      const csvContent = [
+        '\uFEFF' + headers.map(escapeCsvCell).join(','),
+        ...summaryRows,
+        totalRow,
+        '',
+        detailHeaders.map(escapeCsvCell).join(','),
+        ...detailRows,
+      ].join('\r\n');
+
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `unirny-qr-taramalari-${dateStamp}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      toast.success('Tarama istatistikleri CSV olarak indirildi.');
+    } catch {
+      toast.error('CSV dışa aktarma sırasında bir hata oluştu.');
+    }
+  };
+
+  const handleResetScans = async () => {
+    if (isResetting) return;
+
+    const previousScans = scans;
+    setResetDialogOpen(false);
+    setIsResetting(true);
+    setScanError(null);
+
+    // Optimistic UI: Tüm tarama sayılarını ve grafiği anında sıfırla
+    setScans([]);
+
+    try {
+      const { error } = await supabase
+        .from('qr_scans')
+        .delete()
+        .not('id', 'is', null);
+
+      if (error) {
+        setScans(previousScans);
+        toast.error('Tarama verileri sıfırlanamadı: ' + error.message);
+        return;
+      }
+
+      toast.success('Tüm tarama istatistikleri sıfırlandı');
+    } catch (err: any) {
+      setScans(previousScans);
+      toast.error('Sıfırlama sırasında hata oluştu: ' + (err?.message || 'Bilinmeyen hata'));
+    } finally {
+      setIsResetting(false);
+    }
+  };
+
   return (
     <div className="space-y-8">
       {/* Özet İstatistik Kartları */}
@@ -307,21 +422,46 @@ export function JuniorNightQrTab() {
               <code>qr_scans</code> tablosundan canlı çekilen poster bazlı tarama sıralaması ve grafik dağılımı.
             </CardDescription>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={fetchScans}
-            disabled={loadingScans}
-            className="w-fit"
-          >
-            {loadingScans ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
-            ) : (
-              <RefreshCw className="w-4 h-4 mr-1.5" />
-            )}
-            Verileri Yenile
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={loadingScans || totalScans === 0}
+            >
+              <FileDown className="w-4 h-4 mr-1.5" />
+              CSV İndir
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={fetchScans}
+              disabled={loadingScans || isResetting}
+            >
+              {loadingScans ? (
+                <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+              ) : (
+                <RefreshCw className="w-4 h-4 mr-1.5" />
+              )}
+              Verileri Yenile
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              onClick={() => setResetDialogOpen(true)}
+              disabled={isResetting || loadingScans || totalScans === 0}
+            >
+              {isResetting ? (
+                <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+              ) : (
+                <RotateCcw className="w-4 h-4 mr-1.5" />
+              )}
+              Tüm Taramaları Sıfırla
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-6">
           {scanError && (
@@ -580,6 +720,60 @@ export function JuniorNightQrTab() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Tüm Taramaları Sıfırlama Onay Modalı */}
+      <Dialog open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="w-5 h-5" />
+              Tüm Tarama İstatistiklerini Sıfırla
+            </DialogTitle>
+            <DialogDescription className="pt-1 leading-relaxed">
+              <code>qr_scans</code> tablosundaki toplam <strong>{totalScans}</strong> tarama kaydı
+              kalıcı olarak silinecektir. Bu işlem geri alınamaz. Yeni bir etkinliğe geçmeden önce
+              eski verileri CSV olarak arşivlemeniz önerilir.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={totalScans === 0}
+            >
+              <FileDown className="w-4 h-4 mr-1.5" />
+              Önce CSV İndir
+            </Button>
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setResetDialogOpen(false)}
+                disabled={isResetting}
+              >
+                İptal
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={handleResetScans}
+                disabled={isResetting}
+              >
+                {isResetting ? (
+                  <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                ) : (
+                  <Trash2 className="w-4 h-4 mr-1.5" />
+                )}
+                Evet, Tümünü Sıfırla
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
