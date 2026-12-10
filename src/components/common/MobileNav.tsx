@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -8,6 +9,7 @@ import {
   Calendar,
   Compass,
   FolderKanban,
+  GraduationCap,
   Home,
   Info,
   LogIn,
@@ -20,7 +22,6 @@ import {
   UserPlus,
   Users,
   X,
-  GraduationCap,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { signOut } from '@/app/auth-actions';
@@ -46,7 +47,12 @@ const NAV_LINKS = [
 
 export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const pathname = usePathname();
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   useEffect(() => {
     setOpen(false);
@@ -54,8 +60,11 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
 
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -63,10 +72,13 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open]);
+
+  const closeMenu = () => setOpen(false);
 
   return (
     <div className="lg:hidden">
@@ -82,20 +94,20 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
         <Menu className="h-5 w-5" />
       </Button>
 
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Mobil navigasyon">
-          {/* Backdrop */}
+      {mounted &&
+        open &&
+        createPortal(
           <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150"
-            onClick={() => setOpen(false)}
-          />
-
-          {/* Slide-over Drawer */}
-          <div className="fixed inset-y-0 right-0 z-50 flex w-[min(86vw,320px)] flex-col border-l bg-background shadow-2xl animate-in slide-in-from-right duration-200">
-            <div className="flex h-14 items-center justify-between border-b px-4 shrink-0">
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobil navigasyon menüsü"
+            className="fixed inset-0 z-[100] flex h-[100dvh] w-screen flex-col bg-background text-foreground overflow-hidden lg:hidden"
+          >
+            {/* Üst Başlık: Logo & Kapat Butonu */}
+            <div className="flex h-14 shrink-0 items-center justify-between border-b bg-background px-4">
               <Link
                 href="/"
-                onClick={() => setOpen(false)}
+                onClick={closeMenu}
                 className="font-bold text-lg tracking-tight"
               >
                 unirny
@@ -104,7 +116,7 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={() => setOpen(false)}
+                onClick={closeMenu}
                 aria-label="Menüyü kapat"
                 className="min-h-10 min-w-10"
               >
@@ -112,98 +124,106 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
               </Button>
             </div>
 
-            <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
-              {NAV_LINKS.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  item.href === '/'
-                    ? pathname === '/'
-                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
-
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setOpen(false)}
-                    className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-primary text-primary-foreground shadow-xs'
-                        : 'text-foreground/80 hover:bg-muted hover:text-foreground'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{item.label}</span>
-                  </Link>
-                );
-              })}
-
-              {isAdmin && (
+            {/* Kaydırılabilir İçerik: Profil Kartı + Navigasyon Linkleri + Çıkış / Giriş */}
+            <div className="flex flex-1 flex-col overflow-y-auto bg-background px-4 py-4">
+              {isLoggedIn && (
                 <Link
-                  href="/admin"
-                  onClick={() => setOpen(false)}
-                  className={`mt-2 flex min-h-[44px] items-center gap-3 rounded-xl border px-3.5 text-sm font-semibold transition-colors ${
-                    pathname.startsWith('/admin')
-                      ? 'border-red-600 bg-red-600 text-white'
-                      : 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20'
-                  }`}
+                  href="/profile"
+                  onClick={closeMenu}
+                  className="mb-4 flex min-h-[56px] shrink-0 items-center gap-3 rounded-xl border bg-muted/40 px-4 py-3 text-sm font-medium hover:bg-muted transition-colors"
                 >
-                  <ShieldAlert className="h-4 w-4 shrink-0" />
-                  <span>Admin Paneli</span>
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <User className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold leading-tight text-foreground">Profilim</p>
+                    {userEmail && (
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        {userEmail}
+                      </p>
+                    )}
+                  </div>
                 </Link>
               )}
-            </nav>
 
-            <div className="border-t bg-muted/20 p-4 space-y-2.5 shrink-0">
-              {isLoggedIn ? (
-                <>
+              <nav className="flex flex-col space-y-1">
+                {NAV_LINKS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    item.href === '/'
+                      ? pathname === '/'
+                      : pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={closeMenu}
+                      className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 text-base font-medium transition-colors ${
+                        isActive
+                          ? 'bg-primary text-primary-foreground shadow-xs'
+                          : 'text-foreground hover:bg-muted'
+                      }`}
+                    >
+                      <Icon className="h-5 w-5 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+
+                {isAdmin && (
                   <Link
-                    href="/profile"
-                    onClick={() => setOpen(false)}
-                    className="flex min-h-[44px] items-center gap-3 rounded-xl border bg-background px-3.5 text-sm font-medium hover:bg-muted transition-colors"
+                    href="/admin"
+                    onClick={closeMenu}
+                    className={`mt-2 flex min-h-[44px] items-center gap-3 rounded-xl border px-3.5 text-base font-semibold transition-colors ${
+                      pathname.startsWith('/admin')
+                        ? 'border-red-600 bg-red-600 text-white'
+                        : 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20'
+                    }`}
                   >
-                    <User className="h-4 w-4 shrink-0 text-primary" />
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold leading-tight">Profilim</p>
-                      {userEmail && (
-                        <p className="text-xs text-muted-foreground truncate">{userEmail}</p>
-                      )}
-                    </div>
+                    <ShieldAlert className="h-5 w-5 shrink-0" />
+                    <span>Admin Paneli</span>
                   </Link>
+                )}
+              </nav>
+
+              <div className="mt-auto pt-6 pb-2 border-t border-border/60">
+                {isLoggedIn ? (
                   <form action={signOut}>
                     <Button
                       variant="destructive"
                       type="submit"
-                      className="w-full min-h-[44px] justify-center"
+                      className="w-full min-h-[44px] justify-center text-base font-medium"
                     >
                       <LogOut className="h-4 w-4 mr-2" />
                       Çıkış Yap
                     </Button>
                   </form>
-                </>
-              ) : (
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    variant="outline"
-                    className="w-full min-h-[44px]"
-                    render={<Link href="/login" onClick={() => setOpen(false)} />}
-                  >
-                    <LogIn className="h-4 w-4 mr-1.5" />
-                    Giriş Yap
-                  </Button>
-                  <Button
-                    variant="default"
-                    className="w-full min-h-[44px]"
-                    render={<Link href="/register" onClick={() => setOpen(false)} />}
-                  >
-                    <UserPlus className="h-4 w-4 mr-1.5" />
-                    Kayıt Ol
-                  </Button>
-                </div>
-              )}
+                ) : (
+                  <div className="grid grid-cols-2 gap-3">
+                    <Button
+                      variant="outline"
+                      className="w-full min-h-[44px]"
+                      render={<Link href="/login" onClick={closeMenu} />}
+                    >
+                      <LogIn className="h-4 w-4 mr-1.5" />
+                      Giriş Yap
+                    </Button>
+                    <Button
+                      variant="default"
+                      className="w-full min-h-[44px]"
+                      render={<Link href="/register" onClick={closeMenu} />}
+                    >
+                      <UserPlus className="h-4 w-4 mr-1.5" />
+                      Kayıt Ol
+                    </Button>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
