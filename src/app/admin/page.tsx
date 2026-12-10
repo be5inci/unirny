@@ -27,6 +27,7 @@ import {
   QrCode
 } from 'lucide-react';
 import { JuniorNightQrTab } from '@/components/admin/JuniorNightQrTab';
+import { AboutManagementTab } from '@/components/admin/AboutManagementTab';
 
 export default function AdminPage() {
   const router = useRouter();
@@ -48,7 +49,6 @@ export default function AdminPage() {
   const [isSubmittingAnnouncement, setIsSubmittingAnnouncement] = useState(false);
   const [isSubmittingShowcase, setIsSubmittingShowcase] = useState(false);
   const [isSubmittingEvent, setIsSubmittingEvent] = useState(false);
-  const [isSubmittingAbout, setIsSubmittingAbout] = useState(false);
   
   const supabase = createClient();
   const isSuperAdmin = profile?.platform_role === 'super_admin' || currentUserRole === 'super_admin';
@@ -78,14 +78,9 @@ export default function AdminPage() {
     description: ''
   });
 
-  // Hakkımızda Yönetimi Form State (Sadece Super Admin)
-  const [aboutForm, setAboutForm] = useState({
-    title: '',
-    subtitle: '',
-    story: '',
-    mission: '',
-    vision: ''
-  });
+  // Hakkımızda Yönetimi verisi (Sadece Super Admin)
+  const [aboutRecord, setAboutRecord] = useState<Record<string, any> | null>(null);
+  const [aboutId, setAboutId] = useState<string | null>(null);
 
   // 1. Yetki & Profil Kontrolü
   useEffect(() => {
@@ -172,7 +167,7 @@ export default function AdminPage() {
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         supabase.from('projects').select('*').order('created_at', { ascending: false }),
         supabase.from('groups').select('*').order('created_at', { ascending: false }),
-        supabase.from('site_about').select('*').single()
+        supabase.from('site_about').select('*').limit(1).maybeSingle()
       ]);
 
       if (annData) setAnnouncements(annData);
@@ -183,13 +178,11 @@ export default function AdminPage() {
       if (groupsData) setGroups(groupsData);
       
       if (aboutData) {
-        setAboutForm({
-          title: aboutData.title || '',
-          subtitle: aboutData.subtitle || '',
-          story: aboutData.story || aboutData.content || '',
-          mission: aboutData.mission || '',
-          vision: aboutData.vision || ''
-        });
+        setAboutRecord(aboutData);
+        setAboutId(aboutData.id ?? null);
+      } else {
+        setAboutRecord(null);
+        setAboutId(null);
       }
     } catch (err) {
       console.error('Admin verisi yükleme hatası:', err);
@@ -363,45 +356,7 @@ export default function AdminPage() {
     setActionLoadingId(null);
   };
 
-  // --- 4. Hakkımızda Yönetimi Actions (Sadece Super Admin) ---
-  const handleSaveAbout = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isSuperAdmin) {
-      toast.error('Hakkımızda sayfasını yalnızca Süper Yöneticiler düzenleyebilir.');
-      return;
-    }
-    if (!aboutForm.title.trim()) {
-      toast.error('Lütfen sayfa başlığını girin.');
-      return;
-    }
-
-    setIsSubmittingAbout(true);
-    try {
-      const payload = {
-        id: 1,
-        title: aboutForm.title.trim(),
-        subtitle: aboutForm.subtitle.trim() || null,
-        story: aboutForm.story.trim() || null,
-        mission: aboutForm.mission.trim() || null,
-        vision: aboutForm.vision.trim() || null,
-        updated_at: new Date().toISOString()
-      };
-
-      const { error } = await supabase.from('site_about').upsert(payload, { onConflict: 'id' });
-      if (error) {
-        toast.error('Güncellenirken hata: ' + error.message);
-      } else {
-        toast.success('Hakkımızda sayfası başarıyla güncellendi.');
-        loadData();
-      }
-    } catch (err: any) {
-      toast.error('Hata oluştu: ' + (err?.message || 'Bilinmeyen hata'));
-    } finally {
-      setIsSubmittingAbout(false);
-    }
-  };
-
-  // --- 5. Moderation Actions (Rol Hiyerarşisi: super_admin > admin > user > viewer) ---
+  // --- 4. Moderation Actions (Rol Hiyerarşisi: super_admin > admin > user > viewer) ---
   const handleUpdateRole = async (userId: string, newRole: string) => {
     if (!userId) {
       toast.error('Geçersiz kullanıcı kimliği.');
@@ -1291,86 +1246,14 @@ export default function AdminPage() {
         {/* ======================================================== */}
         {isSuperAdmin && (
           <TabsContent value="about" className="mt-6 space-y-6">
-            <Card className="border-purple-200 dark:border-purple-900/40">
-              <CardHeader>
-                <div className="flex items-center gap-2 mb-1">
-                  <Badge className="bg-purple-600 text-white flex items-center gap-1 font-semibold">
-                    <Sparkles className="w-3 h-3" />
-                    Süper Yönetici Yetkisi
-                  </Badge>
-                </div>
-                <CardTitle className="text-xl">Hakkımızda Sayfası İçerik Yönetimi</CardTitle>
-                <CardDescription>
-                  Bu form üzerinden yapılan düzenlemeler doğrudan /about sayfasında yayınlanır. Bu alana yalnızca 'super_admin' rolüne sahip kullanıcılar erişebilir.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleSaveAbout} className="space-y-5">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Sayfa Ana Başlığı *</label>
-                    <Input 
-                      placeholder="Örn: Hakkımızda" 
-                      value={aboutForm.title}
-                      onChange={(e) => setAboutForm({ ...aboutForm, title: e.target.value })}
-                      required
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Alt Başlık (Hero Özeti)</label>
-                    <Textarea 
-                      placeholder="unirny, üniversite öğrencilerinin fikirlerini projelere dönüştürdüğü..."
-                      value={aboutForm.subtitle}
-                      onChange={(e) => setAboutForm({ ...aboutForm, subtitle: e.target.value })}
-                      rows={2}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Biz Kimiz & Hikayemiz</label>
-                    <Textarea 
-                      placeholder="Platformun kuruluş hikayesi, amacı ve ekosisteme katkıları..."
-                      value={aboutForm.story}
-                      onChange={(e) => setAboutForm({ ...aboutForm, story: e.target.value })}
-                      rows={5}
-                    />
-                  </div>
-
-                  <div className="grid md:grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Misyonumuz</label>
-                      <Textarea 
-                        placeholder="Akademik sınırların ötesine geçerek öğrencileri pratik projeler etrafında birleştirmek..."
-                        value={aboutForm.mission}
-                        onChange={(e) => setAboutForm({ ...aboutForm, mission: e.target.value })}
-                        rows={4}
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Vizyonumuz</label>
-                      <Textarea 
-                        placeholder="Start-up kültürünü kampüse taşıyan global standartlarda bir yetenek platformu olmak..."
-                        value={aboutForm.vision}
-                        onChange={(e) => setAboutForm({ ...aboutForm, vision: e.target.value })}
-                        rows={4}
-                      />
-                    </div>
-                  </div>
-
-                  <Button type="submit" disabled={isSubmittingAbout} className="bg-purple-600 hover:bg-purple-700 text-white font-medium">
-                    {isSubmittingAbout ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                        Kaydediliyor...
-                      </>
-                    ) : (
-                      'Hakkımızda Sayfasını Güncelle'
-                    )}
-                  </Button>
-                </form>
-              </CardContent>
-            </Card>
+            <AboutManagementTab
+              initialData={aboutRecord}
+              initialAboutId={aboutId}
+              onSaved={(saved, savedId) => {
+                setAboutId(savedId);
+                setAboutRecord({ ...saved, id: savedId });
+              }}
+            />
           </TabsContent>
         )}
       </Tabs>
