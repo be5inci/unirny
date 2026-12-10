@@ -3,8 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/common/Navbar";
 import { Footer } from "@/components/common/Footer";
-import { CookieBanner } from "@/components/common/CookieBanner";
-import { PosterScanTracker } from "@/components/common/PosterScanTracker";
+import { ClientUtilities } from "@/components/common/ClientUtilities";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 
@@ -49,8 +48,7 @@ export default function RootLayout({
             {children}
           </main>
           <Footer />
-          <PosterScanTracker />
-          <CookieBanner />
+          <ClientUtilities />
           <Toaster />
         </ThemeProvider>
       </body>

@@ -68,9 +68,17 @@ export default function GroupsPage() {
     const { data: { user } } = await supabase.auth.getUser();
     setCurrentUser(user);
 
+    const groupsPromise = supabase
+      .from('groups')
+      .select('id, name, category, university, faculty, purpose, description, owner_id, is_open, status, members_count, created_at')
+      .order('created_at', { ascending: false })
+      .limit(50);
+
     let userIsAdmin = false;
+    let groupsRes: { data: any[] | null; error: any };
+
     if (user) {
-      const [{ data: profile }, { data: myMemberships }] = await Promise.all([
+      const [{ data: profile }, { data: myMemberships }, fetchedGroups] = await Promise.all([
         supabase
           .from('profiles')
           .select('platform_role, university, faculty')
@@ -80,8 +88,10 @@ export default function GroupsPage() {
           .from('group_members')
           .select('group_id, status, role')
           .eq('user_id', user.id),
+        groupsPromise,
       ]);
 
+      groupsRes = fetchedGroups;
       const role = profile?.platform_role || 'user';
       setCurrentUserRole(role);
       setProfileDefaults({
@@ -103,12 +113,10 @@ export default function GroupsPage() {
       setCurrentUserRole(null);
       setProfileDefaults({ university: '', faculty: '' });
       setMemberships({});
+      groupsRes = await groupsPromise;
     }
 
-    const { data, error } = await supabase
-      .from('groups')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const { data, error } = groupsRes;
 
     if (data && !error) {
       // Admin her şeyi görür.

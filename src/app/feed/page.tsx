@@ -140,82 +140,64 @@ function FeedContent() {
 
   async function loadData() {
     setLoading(true);
-    
-    // Auth & Profile
+
+    // 1. Auth
     const { data: { user: authUser } } = await supabase.auth.getUser();
     setUser(authUser);
 
     let userSavedPostIds: string[] = [];
     let userLikedPostIds: string[] = [];
+    let userPostIds: string[] = [];
 
     if (authUser) {
-      const { data: profileData } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authUser.id)
-        .single();
-        
+      // Kullanıcı profili, kaydedilenler, beğeniler ve kendi gönderilerini paralel çek
+      const [
+        { data: profileData },
+        { data: bmData, error: bmErr },
+        { data: userLikesData },
+        { data: userPostsList },
+      ] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, name, avatar, faculty, university, platform_role')
+          .eq('id', authUser.id)
+          .single(),
+        supabase
+          .from('post_bookmarks')
+          .select('post_id')
+          .eq('user_id', authUser.id),
+        supabase
+          .from('post_likes')
+          .select('post_id')
+          .eq('user_id', authUser.id),
+        supabase
+          .from('posts')
+          .select('id')
+          .eq('author_id', authUser.id),
+      ]);
+
       setProfile(profileData || null);
       setCurrentUserRole(profileData?.platform_role || 'user');
 
-      // Fetch user's saved/bookmarked post IDs
-      const { data: bmData, error: bmErr } = await supabase
-        .from('post_bookmarks')
-        .select('post_id')
-        .eq('user_id', authUser.id);
-
       if (!bmErr && bmData) {
-        userSavedPostIds = bmData.map(b => b.post_id);
+        userSavedPostIds = bmData.map((b) => b.post_id);
       } else {
         const { data: savedData } = await supabase
           .from('saved_posts')
           .select('post_id')
           .eq('user_id', authUser.id);
-        userSavedPostIds = savedData?.map(s => s.post_id) || [];
+        userSavedPostIds = savedData?.map((s) => s.post_id) || [];
       }
 
-      // Fetch user's liked post IDs
-      const { data: userLikesData } = await supabase
-        .from('post_likes')
-        .select('post_id')
-        .eq('user_id', authUser.id);
-      userLikedPostIds = userLikesData?.map(l => l.post_id) || [];
-
-      // Calculate stats for mini profile card
-      // 1. Total posts count
-      const { count: postCount } = await supabase
-        .from('posts')
-        .select('id', { count: 'exact', head: true })
-        .eq('author_id', authUser.id);
-
-      // 2. Total likes received on user's posts
-      const { data: userPostsList } = await supabase
-        .from('posts')
-        .select('id')
-        .eq('author_id', authUser.id);
-
-      let totalLikesReceived = 0;
-      if (userPostsList && userPostsList.length > 0) {
-        const userPostIds = userPostsList.map(p => p.id);
-        const { count: likesCount } = await supabase
-          .from('post_likes')
-          .select('id', { count: 'exact', head: true })
-          .in('post_id', userPostIds);
-        totalLikesReceived = likesCount || 0;
-      }
-
-      setUserStats({
-        totalPosts: postCount || 0,
-        totalLikes: totalLikesReceived,
-        totalSaved: userSavedPostIds.length
-      });
+      userLikedPostIds = userLikesData?.map((l) => l.post_id) || [];
+      userPostIds = userPostsList?.map((p) => p.id) || [];
     } else {
       setProfile(null);
       setCurrentUserRole(null);
       setUserStats({ totalPosts: 0, totalLikes: 0, totalSaved: 0 });
     }
 
-    // Tab checks for guest
+    // Tab checks for guest / empty personal tabs
     if (!authUser && (activeTab === 'saved' || activeTab === 'liked' || activeTab === 'my_posts')) {
       setPosts([]);
       setLoading(false);
@@ -223,19 +205,28 @@ function FeedContent() {
     }
 
     if (activeTab === 'saved' && userSavedPostIds.length === 0) {
+      if (authUser) {
+        setUserStats((prev) => ({ ...prev, totalPosts: userPostIds.length, totalSaved: 0 }));
+      }
       setPosts([]);
       setLoading(false);
       return;
     }
 
     if (activeTab === 'liked' && userLikedPostIds.length === 0) {
+      if (authUser) {
+        setUserStats((prev) => ({ ...prev, totalPosts: userPostIds.length, totalSaved: userSavedPostIds.length }));
+      }
       setPosts([]);
       setLoading(false);
       return;
     }
 
-    // 1. Posts Query (vw_posts view'ından çekiyoruz)
-    let query = supabase.from('vw_posts').select('*').order('created_at', { ascending: false });
+    // 2. Posts Query + kullanıcının toplam beğeni sayısını paralel çek
+    let query = supabase
+      .from('vw_posts')
+      .select('id, content, media_url, is_anonymous, hashtags, category, created_at, author_id')
+      .order('created_at', { ascending: false });
 
     if (currentTag) {
       query = query.contains('hashtags', [currentTag]);
@@ -249,10 +240,25 @@ function FeedContent() {
       query = query.eq('author_id', authUser.id);
     }
 
-    // Limit to latest 100 posts
-    query = query.limit(100);
+    query = query.limit(30);
 
-    const { data: postsData } = await query;
+    const [{ data: postsData }, totalLikesRes] = await Promise.all([
+      query,
+      authUser && userPostIds.length > 0
+        ? supabase
+            .from('post_likes')
+            .select('id', { count: 'exact', head: true })
+            .in('post_id', userPostIds)
+        : Promise.resolve({ count: 0 }),
+    ]);
+
+    if (authUser) {
+      setUserStats({
+        totalPosts: userPostIds.length,
+        totalLikes: totalLikesRes.count || 0,
+        totalSaved: userSavedPostIds.length,
+      });
+    }
 
     if (!postsData || postsData.length === 0) {
       setPosts([]);
@@ -260,33 +266,47 @@ function FeedContent() {
       return;
     }
 
-    const postIds = postsData.map(p => p.id);
+    const postIds = postsData.map((p) => p.id);
 
-    // 2. Beğeniler, Yorumlar, Anketler
-    const [likesRes, commentsRes, pollsRes, pollOptionsRes, pollVotesRes] = await Promise.all([
-      supabase.from('post_likes').select('*').in('post_id', postIds),
-      supabase.from('post_comments').select('*').in('post_id', postIds).order('created_at', { ascending: true }),
-      supabase.from('post_polls').select('*').in('post_id', postIds),
-      supabase.from('poll_options').select('*'),
-      supabase.from('poll_votes').select('*')
+    // 3. Beğeniler, Yorumlar, Anketler (yalnızca gerekli sütunlar, paralel)
+    const [likesRes, commentsRes, pollsRes] = await Promise.all([
+      supabase.from('post_likes').select('post_id, user_id').in('post_id', postIds),
+      supabase
+        .from('post_comments')
+        .select('id, post_id, author_id, content, created_at')
+        .in('post_id', postIds)
+        .order('created_at', { ascending: true }),
+      supabase.from('post_polls').select('id, post_id, question').in('post_id', postIds),
     ]);
 
     const likesData = likesRes.data || [];
     const commentsData = commentsRes.data || [];
     const pollsData = pollsRes.data || [];
+
+    // 4. Yazar Profilleri + (varsa) yalnızca ilgili anketlerin seçenek/oyları paralel
+    const authorIds = new Set<string>();
+    postsData.forEach((p) => { if (p.author_id) authorIds.add(p.author_id); });
+    commentsData.forEach((c) => { if (c.author_id) authorIds.add(c.author_id); });
+    const pollIds = pollsData.map((p) => p.id);
+
+    const [profilesRes, pollOptionsRes, pollVotesRes] = await Promise.all([
+      authorIds.size > 0
+        ? supabase
+            .from('profiles')
+            .select('id, name, avatar, faculty, university')
+            .in('id', Array.from(authorIds))
+        : Promise.resolve({ data: [] as any[] }),
+      pollIds.length > 0
+        ? supabase.from('poll_options').select('id, poll_id, option_text').in('poll_id', pollIds)
+        : Promise.resolve({ data: [] as any[] }),
+      pollIds.length > 0
+        ? supabase.from('poll_votes').select('poll_id, option_id, user_id').in('poll_id', pollIds)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    const profilesData = profilesRes.data || [];
     const pollOptionsData = pollOptionsRes.data || [];
     const pollVotesData = pollVotesRes.data || [];
-
-    // 3. Yazar Profillerini Topla
-    const authorIds = new Set<string>();
-    postsData.forEach(p => { if (p.author_id) authorIds.add(p.author_id); });
-    commentsData.forEach(c => { if (c.author_id) authorIds.add(c.author_id); });
-
-    let profilesData: any[] = [];
-    if (authorIds.size > 0) {
-      const { data: profiles } = await supabase.from('profiles').select('*').in('id', Array.from(authorIds));
-      profilesData = profiles || [];
-    }
 
     // 4. Verileri Birleştir
     let enriched = postsData.map(post => {
@@ -699,7 +719,7 @@ function FeedContent() {
                   <div className="relative mb-3">
                     <Avatar className="w-20 h-20 border-2 border-primary/20 ring-4 ring-background shadow-md">
                       <AvatarImage 
-                        src={profile.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name || user.email)}`} 
+                        src={profile.avatar || profile.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name || user.email)}`} 
                       />
                       <AvatarFallback className="text-xl font-bold bg-primary/10 text-primary">
                         {(profile.name || user.email || 'U')[0].toUpperCase()}
@@ -815,7 +835,7 @@ function FeedContent() {
                 <div className="flex items-center gap-3 min-w-0">
                   <Avatar className="w-10 h-10 border border-primary/20 shrink-0">
                     <AvatarImage 
-                      src={profile.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name || user.email)}`} 
+                      src={profile.avatar || profile.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.name || user.email)}`} 
                     />
                     <AvatarFallback>{(profile.name || user.email || 'U')[0].toUpperCase()}</AvatarFallback>
                   </Avatar>
@@ -921,7 +941,7 @@ function FeedContent() {
             <Card className="p-4 sm:p-5 bg-card shadow-sm border-primary/10 rounded-2xl">
               <div className="flex gap-3 sm:gap-4">
                 <Avatar className="w-10 h-10 shrink-0 border">
-                  <AvatarImage src={profile?.avatar_url || `https://ui-avatars.com/api/?name=${user.email}`} />
+                  <AvatarImage src={profile?.avatar || profile?.avatar_url || `https://ui-avatars.com/api/?name=${user.email}`} />
                   <AvatarFallback>{(profile?.name || user.email || 'U')[0].toUpperCase()}</AvatarFallback>
                 </Avatar>
                 <div className="flex-1 space-y-3">
@@ -1208,7 +1228,7 @@ function FeedContent() {
                           {post.comments?.map((comment: any) => (
                             <div key={comment.id} className="flex gap-2">
                               <Avatar className="w-7 h-7 shrink-0">
-                                <AvatarImage src={comment.author?.avatar_url || `https://ui-avatars.com/api/?name=${comment.author?.name || 'A'}`} />
+                                <AvatarImage src={comment.author?.avatar || comment.author?.avatar_url || `https://ui-avatars.com/api/?name=${comment.author?.name || 'A'}`} />
                                 <AvatarFallback>C</AvatarFallback>
                               </Avatar>
                               <div className="bg-muted/50 rounded-xl p-2.5 px-3 text-xs sm:text-sm flex-1 min-w-0">
@@ -1229,7 +1249,7 @@ function FeedContent() {
                         {user && (
                           <div className="flex gap-2 mt-2 items-center">
                             <Avatar className="w-8 h-8 shrink-0">
-                              <AvatarImage src={profile?.avatar_url || `https://ui-avatars.com/api/?name=${user.email}`} />
+                              <AvatarImage src={profile?.avatar || profile?.avatar_url || `https://ui-avatars.com/api/?name=${user.email}`} />
                               <AvatarFallback>{(profile?.name || user.email || 'U')[0].toUpperCase()}</AvatarFallback>
                             </Avatar>
                             <div className="flex flex-1 gap-2 min-w-0">

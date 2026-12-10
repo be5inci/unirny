@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { createClient } from '@/utils/supabase/server';
+import { getServerAuthContext } from '@/lib/auth-server';
 import { signOut } from '@/app/auth-actions';
 import NotificationBell from '@/components/common/NotificationBell';
 import { MobileNav } from '@/components/common/MobileNav';
@@ -9,21 +9,7 @@ import { Store } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme-toggle';
 
 export async function Navbar() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  let isAdmin = false;
-  if (user) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('platform_role')
-      .eq('id', user.id)
-      .single();
-
-    if (profile?.platform_role === 'admin' || profile?.platform_role === 'super_admin') {
-      isAdmin = true;
-    }
-  }
+  const { user, isAdmin } = await getServerAuthContext();
 
   return (
     <nav className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -77,7 +63,7 @@ export async function Navbar() {
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           {user ? (
             <>
-              <NotificationBell />
+              <NotificationBell userId={user.id} />
               <Link href="/profile" aria-label="Profilim" className="shrink-0">
                 <Avatar className="h-8 w-8">
                   <AvatarImage src={`https://ui-avatars.com/api/?name=${user.email}`} alt="User" />

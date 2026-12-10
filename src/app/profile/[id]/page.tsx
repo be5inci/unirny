@@ -5,9 +5,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
-import { DirectMessageModal } from "@/components/common/DirectMessageModal";
 import { User, BookOpen, MapPin, GraduationCap, Star, Award, Heart, MessageSquare, DownloadIcon } from "lucide-react";
+
+const DirectMessageModal = dynamic(
+  () => import("@/components/common/DirectMessageModal").then((mod) => mod.DirectMessageModal),
+  { ssr: false }
+);
 import { createClient } from "@/utils/supabase/client";
 import { notFound, useParams } from "next/navigation";
 
@@ -238,11 +243,13 @@ export default function PublicProfilePage() {
         </div>
       </Tabs>
 
-      <DirectMessageModal
-        isOpen={isDmOpen}
-        onClose={() => setIsDmOpen(false)}
-        targetUser={user}
-      />
+      {isDmOpen && (
+        <DirectMessageModal
+          isOpen={isDmOpen}
+          onClose={() => setIsDmOpen(false)}
+          targetUser={user}
+        />
+      )}
     </div>
   );
 }

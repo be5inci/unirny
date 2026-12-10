@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import { toast } from 'sonner';
@@ -26,9 +27,19 @@ import {
   Sparkles,
   QrCode
 } from 'lucide-react';
-import { JuniorNightQrTab } from '@/components/admin/JuniorNightQrTab';
-import { AboutManagementTab } from '@/components/admin/AboutManagementTab';
-import { PollsGiveawaysTab } from '@/components/admin/PollsGiveawaysTab';
+
+const JuniorNightQrTab = dynamic(
+  () => import('@/components/admin/JuniorNightQrTab').then((mod) => mod.JuniorNightQrTab),
+  { ssr: false }
+);
+const AboutManagementTab = dynamic(
+  () => import('@/components/admin/AboutManagementTab').then((mod) => mod.AboutManagementTab),
+  { ssr: false }
+);
+const PollsGiveawaysTab = dynamic(
+  () => import('@/components/admin/PollsGiveawaysTab').then((mod) => mod.PollsGiveawaysTab),
+  { ssr: false }
+);
 
 export default function AdminPage() {
   const router = useRouter();
@@ -51,7 +62,7 @@ export default function AdminPage() {
   const [isSubmittingShowcase, setIsSubmittingShowcase] = useState(false);
   const [isSubmittingEvent, setIsSubmittingEvent] = useState(false);
   
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const isSuperAdmin = profile?.platform_role === 'super_admin' || currentUserRole === 'super_admin';
 
   // Announcement Form State
@@ -136,8 +147,9 @@ export default function AdminPage() {
   async function fetchUsers() {
     const { data: usersData, error } = await supabase
       .from('profiles')
-      .select('*')
-      .order('created_at', { ascending: false });
+      .select('id, name, email, purpose, skills, platform_role, created_at')
+      .order('created_at', { ascending: false })
+      .limit(50);
 
     if (error) {
       console.error('Kullanıcı listesi yükleme hatası:', error);
@@ -162,13 +174,41 @@ export default function AdminPage() {
         { data: groupsData },
         { data: aboutData }
       ] = await Promise.all([
-        supabase.from('announcements').select('*').order('created_at', { ascending: false }),
-        supabase.from('showcase_items').select('*').order('created_at', { ascending: false }),
-        supabase.from('events').select('*').order('created_at', { ascending: false }),
-        supabase.from('profiles').select('*').order('created_at', { ascending: false }),
-        supabase.from('projects').select('*').order('created_at', { ascending: false }),
-        supabase.from('groups').select('*').order('created_at', { ascending: false }),
-        supabase.from('site_about').select('*').limit(1).maybeSingle()
+        supabase
+          .from('announcements')
+          .select('id, title, content, type, is_active, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('showcase_items')
+          .select('id, title, description, metric, link, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('events')
+          .select('id, title, category, event_date, location, description, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('profiles')
+          .select('id, name, email, purpose, skills, platform_role, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('projects')
+          .select('id, title, summary, status, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('groups')
+          .select('id, name, category, description, status, members_count, created_at')
+          .order('created_at', { ascending: false })
+          .limit(50),
+        supabase
+          .from('site_about')
+          .select('id, title, subtitle, story_title, story, mission_title, mission, vision_title, vision, team_title, team_subtitle, team_cards, cta_title, cta_description, cta_button_text, cta_button_link')
+          .limit(1)
+          .maybeSingle()
       ]);
 
       if (annData) setAnnouncements(annData);

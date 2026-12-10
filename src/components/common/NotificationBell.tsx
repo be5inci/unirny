@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { 
   DropdownMenu, 
@@ -13,24 +13,30 @@ import { Badge } from '@/components/ui/badge';
 import { createClient } from '@/utils/supabase/client';
 import { toast } from 'sonner';
 
-export default function NotificationBell() {
+export default function NotificationBell({ userId: initialUserId }: { userId?: string }) {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const supabase = createClient();
+  const [resolvedUserId, setResolvedUserId] = useState<string | null>(initialUserId ?? null);
+  const supabase = useMemo(() => createClient(), []);
 
   useEffect(() => {
     let active = true;
     let channel: any;
 
     async function loadNotifications() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user || !active) return;
+      let uid = initialUserId;
+      if (!uid) {
+        const { data: { user } } = await supabase.auth.getUser();
+        uid = user?.id;
+      }
+      if (!uid || !active) return;
+      setResolvedUserId(uid);
 
-      // İlk yüklemede bildirimleri getir
+      // İlk yüklemede yalnızca gerekli sütunları getir
       const { data } = await supabase
         .from('notifications')
-        .select('*')
-        .eq('user_id', user.id)
+        .select('id, message, is_read, created_at')
+        .eq('user_id', uid)
         .order('created_at', { ascending: false })
         .limit(10);
       
@@ -43,14 +49,14 @@ export default function NotificationBell() {
 
       // Realtime Subscribe
       channel = supabase
-        .channel(`realtime-notifications-${user.id}`)
+        .channel(`realtime-notifications-${uid}`)
         .on(
           'postgres_changes',
           {
             event: 'INSERT',
             schema: 'public',
             table: 'notifications',
-            filter: `user_id=eq.${user.id}`,
+            filter: `user_id=eq.${uid}`,
           },
           (payload) => {
             const newNotif = payload.new;
@@ -70,7 +76,7 @@ export default function NotificationBell() {
         supabase.removeChannel(channel);
       }
     };
-  }, [supabase]);
+  }, [initialUserId, supabase]);
 
   async function markAsRead(id: string) {
     const { error } = await supabase.from('notifications').update({ is_read: true }).eq('id', id);
@@ -81,9 +87,13 @@ export default function NotificationBell() {
   }
 
   async function markAllAsRead() {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
-    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
+    let uid = resolvedUserId;
+    if (!uid) {
+      const { data: { user } } = await supabase.auth.getUser();
+      uid = user?.id ?? null;
+    }
+    if (!uid) return;
+    const { error } = await supabase.from('notifications').update({ is_read: true }).eq('user_id', uid).eq('is_read', false);
     if (!error) {
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
       setUnreadCount(0);

@@ -67,13 +67,12 @@ export default function EventsPage() {
     const { data: { user } } = await supabase.auth.getUser();
     setUser(user);
 
-    if (user) {
-      const { data: profile } = await supabase.from('profiles').select('platform_role').eq('id', user.id).single();
-      if (profile?.platform_role === 'admin' || profile?.platform_role === 'super_admin') setIsAdmin(true);
-    }
+    let query = supabase
+      .from('events')
+      .select('id, creator_id, title, category, description, location, event_date, quota, target_budget, cost_per_person, iban, iban_name, created_at')
+      .order('event_date', { ascending: true })
+      .limit(30);
 
-    let query = supabase.from('events').select('*').order('event_date', { ascending: true });
-    
     if (filterCategory && filterCategory !== 'All') {
       query = query.eq('category', filterCategory);
     }
@@ -81,7 +80,19 @@ export default function EventsPage() {
       query = query.ilike('title', `%${searchTitle}%`);
     }
 
-    const { data: eventsData } = await query;
+    // Profil rol kontrolü ve etkinlik listesini paralel çek
+    const [profileRes, { data: eventsData }] = await Promise.all([
+      user
+        ? supabase.from('profiles').select('platform_role').eq('id', user.id).single()
+        : Promise.resolve({ data: null }),
+      query,
+    ]);
+
+    if (profileRes.data?.platform_role === 'admin' || profileRes.data?.platform_role === 'super_admin') {
+      setIsAdmin(true);
+    } else {
+      setIsAdmin(false);
+    }
 
     if (!eventsData || eventsData.length === 0) {
       setEvents([]);
@@ -89,21 +100,37 @@ export default function EventsPage() {
       return;
     }
 
-    const eventIds = eventsData.map(e => e.id);
+    const eventIds = eventsData.map((e) => e.id);
 
-    // Get Data
-    const { data: participantsData } = await supabase.from('event_participants').select('*').in('event_id', eventIds);
-    const { data: contribsData } = await supabase.from('event_contributions').select('*').in('event_id', eventIds).order('created_at', { ascending: false });
-    const { data: commentsData } = await supabase.from('event_comments').select('*').in('event_id', eventIds).order('created_at', { ascending: true });
+    // Katılımcılar, katkılar ve yorumları paralel çek
+    const [{ data: participantsData }, { data: contribsData }, { data: commentsData }] = await Promise.all([
+      supabase.from('event_participants').select('event_id, user_id').in('event_id', eventIds),
+      supabase
+        .from('event_contributions')
+        .select('id, event_id, user_id, amount, note, status, created_at')
+        .in('event_id', eventIds)
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('event_comments')
+        .select('id, event_id, author_id, content, created_at')
+        .in('event_id', eventIds)
+        .order('created_at', { ascending: true }),
+    ]);
 
     // Collect user ids for profiles
     const userIds = new Set<string>();
-    eventsData.forEach(e => userIds.add(e.creator_id));
-    participantsData?.forEach(p => userIds.add(p.user_id));
-    contribsData?.forEach(c => userIds.add(c.user_id));
-    commentsData?.forEach(c => userIds.add(c.author_id));
+    eventsData.forEach((e) => { if (e.creator_id) userIds.add(e.creator_id); });
+    participantsData?.forEach((p) => { if (p.user_id) userIds.add(p.user_id); });
+    contribsData?.forEach((c) => { if (c.user_id) userIds.add(c.user_id); });
+    commentsData?.forEach((c) => { if (c.author_id) userIds.add(c.author_id); });
 
-    const { data: profiles } = await supabase.from('profiles').select('id, name, avatar_url').in('id', Array.from(userIds));
+    const { data: profiles } =
+      userIds.size > 0
+        ? await supabase
+            .from('profiles')
+            .select('id, name, avatar')
+            .in('id', Array.from(userIds))
+        : { data: [] as any[] };
 
     const enrichedEvents = eventsData.map(event => {
       const eventParts = participantsData?.filter(p => p.event_id === event.id) || [];
@@ -531,7 +558,7 @@ export default function EventsPage() {
                     <div className="flex -space-x-2 overflow-hidden pt-2">
                       {event.participants.slice(0, 5).map((p: any, i: number) => (
                         <Avatar key={i} className="inline-block border-2 border-background w-6 h-6">
-                          <AvatarImage src={p?.avatar_url || `https://ui-avatars.com/api/?name=${p?.name || 'A'}`} />
+                          <AvatarImage src={p?.avatar || p?.avatar_url || `https://ui-avatars.com/api/?name=${p?.name || 'A'}`} />
                           <AvatarFallback>U</AvatarFallback>
                         </Avatar>
                       ))}
@@ -551,7 +578,7 @@ export default function EventsPage() {
                       {event.comments?.map((comment: any) => (
                         <div key={comment.id} className="flex gap-2">
                           <Avatar className="w-6 h-6 shrink-0 mt-0.5">
-                            <AvatarImage src={comment.author?.avatar_url} />
+                            <AvatarImage src={comment.author?.avatar || comment.author?.avatar_url} />
                             <AvatarFallback>{comment.author?.name?.[0]}</AvatarFallback>
                           </Avatar>
                           <div className="bg-muted/50 rounded-lg rounded-tl-none p-2 text-xs flex-1">

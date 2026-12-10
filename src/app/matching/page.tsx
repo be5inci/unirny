@@ -7,9 +7,14 @@ import * as z from 'zod';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 
+import dynamic from 'next/dynamic';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
-import { DirectMessageModal } from '@/components/common/DirectMessageModal';
 import { Badge } from '@/components/ui/badge';
+
+const DirectMessageModal = dynamic(
+  () => import('@/components/common/DirectMessageModal').then((mod) => mod.DirectMessageModal),
+  { ssr: false }
+);
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
@@ -420,14 +425,16 @@ export default function MatchingPage() {
         </TabsContent>
       </Tabs>
 
-      <DirectMessageModal
-        isOpen={isDmModalOpen}
-        onClose={() => {
-          setIsDmModalOpen(false);
-          setSelectedDmUser(null);
-        }}
-        targetUser={selectedDmUser}
-      />
+      {isDmModalOpen && (
+        <DirectMessageModal
+          isOpen={isDmModalOpen}
+          onClose={() => {
+            setIsDmModalOpen(false);
+            setSelectedDmUser(null);
+          }}
+          targetUser={selectedDmUser}
+        />
+      )}
     </div>
   );
 }

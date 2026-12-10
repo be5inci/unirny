@@ -6,6 +6,7 @@ import { CalendarIcon, MapPinIcon, ArrowRight } from 'lucide-react';
 import AnnouncementBanner from '@/components/common/AnnouncementBanner';
 import { PollsAndGiveawaysSection } from '@/components/home/PollsAndGiveawaysSection';
 import { createClient } from '@/utils/supabase/server';
+import { getServerAuthContext } from '@/lib/auth-server';
 import type { PollEntry, PollGiveaway, PollUserProfile } from '@/lib/polls';
 
 export const dynamic = 'force-dynamic';
@@ -14,21 +15,34 @@ export default async function HomePage() {
   const supabase = await createClient();
 
   const [
-    { data: { user } },
+    { user },
     { data: events },
     { data: announcements },
     { data: showcaseItems },
     { data: pollsData },
   ] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase.from('events').select('*').order('created_at', { ascending: false }).limit(6),
-    supabase.from('announcements').select('*').order('created_at', { ascending: false }).limit(6),
-    supabase.from('showcase_items').select('*').order('created_at', { ascending: false }).limit(6),
+    getServerAuthContext(),
+    supabase
+      .from('events')
+      .select('id, title, category, event_date, location, description, created_at')
+      .order('created_at', { ascending: false })
+      .limit(6),
+    supabase
+      .from('announcements')
+      .select('id, title, content, type, is_active, created_at')
+      .order('created_at', { ascending: false })
+      .limit(6),
+    supabase
+      .from('showcase_items')
+      .select('id, title, description, metric, link, created_at')
+      .order('created_at', { ascending: false })
+      .limit(6),
     supabase
       .from('polls_giveaways')
-      .select('*')
+      .select('id, type, title, description, options, button_text, ends_at, is_active, winner_user_id, created_at')
       .eq('is_active', true)
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false })
+      .limit(10),
   ]);
 
   const eventsList = events || [];

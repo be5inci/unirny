@@ -1,14 +1,23 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { MarketFilters, FilterState } from './MarketFilters';
 import { MarketItemCard, MarketItem } from './MarketItemCard';
-import { CreateAdModal } from './CreateAdModal';
-import { ItemDetailModal } from './ItemDetailModal';
 import { Button } from '@/components/ui/button';
 import { PlusCircle, Loader2 } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
 import { toast } from 'sonner';
+
+const CreateAdModal = dynamic(
+  () => import('./CreateAdModal').then((mod) => mod.CreateAdModal),
+  { ssr: false }
+);
+
+const ItemDetailModal = dynamic(
+  () => import('./ItemDetailModal').then((mod) => mod.ItemDetailModal),
+  { ssr: false }
+);
 
 interface MarketClientProps {
   initialItems: MarketItem[];
@@ -19,7 +28,7 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
   const [items, setItems] = useState<MarketItem[]>(initialItems);
   const [filteredItems, setFilteredItems] = useState<MarketItem[]>(initialItems);
   const [loading, setLoading] = useState(false);
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const [filters, setFilters] = useState<FilterState>({
     category: '',
@@ -49,15 +58,14 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
     setLoading(true);
     const { data, error } = await supabase
       .from('market_items')
-      .select('*')
+      .select('id, user_id, title, description, price, category, condition, location, images, status, contact_phone, created_at')
       .eq('status', 'active')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(30);
 
     if (error) {
       console.error('Fetch error in MarketClient.tsx:', error);
     }
-    
-    console.log('Fetched items in MarketClient.tsx:', data);
 
     if (!error && data) {
       setItems(data as MarketItem[]);
@@ -143,7 +151,7 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
         </div>
       </div>
 
-      {currentUserId && (
+      {currentUserId && isCreateModalOpen && (
         <CreateAdModal 
           isOpen={isCreateModalOpen}
           onClose={() => setIsCreateModalOpen(false)}
@@ -155,13 +163,15 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
         />
       )}
 
-      <ItemDetailModal 
-        isOpen={!!selectedItem}
-        onClose={() => setSelectedItem(null)}
-        item={selectedItem}
-        currentUserId={currentUserId}
-        onItemUpdated={fetchItems}
-      />
+      {selectedItem && (
+        <ItemDetailModal 
+          isOpen={!!selectedItem}
+          onClose={() => setSelectedItem(null)}
+          item={selectedItem}
+          currentUserId={currentUserId}
+          onItemUpdated={fetchItems}
+        />
+      )}
     </div>
   );
 }
