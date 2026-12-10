@@ -410,12 +410,44 @@ CREATE TABLE IF NOT EXISTS public.meetups (
   created_at timestamptz DEFAULT now()
 );
 
+ALTER TABLE public.meetups ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can view meetups" ON public.meetups;
+CREATE POLICY "Anyone can view meetups"
+ON public.meetups FOR SELECT TO public USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can create meetups" ON public.meetups;
+CREATE POLICY "Authenticated users can create meetups"
+ON public.meetups FOR INSERT TO authenticated WITH CHECK (auth.uid() = creator_id);
+
+DROP POLICY IF EXISTS "Creators or admins can delete meetups" ON public.meetups;
+CREATE POLICY "Creators or admins can delete meetups"
+ON public.meetups FOR DELETE TO authenticated
+USING (
+  auth.uid() = creator_id
+  OR EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+);
+
 CREATE TABLE IF NOT EXISTS public.meetup_attendees (
   meetup_id uuid REFERENCES public.meetups(id) ON DELETE CASCADE,
   user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
   created_at timestamptz DEFAULT now(),
   PRIMARY KEY (meetup_id, user_id)
 );
+
+ALTER TABLE public.meetup_attendees ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Anyone can view meetup_attendees" ON public.meetup_attendees;
+CREATE POLICY "Anyone can view meetup_attendees"
+ON public.meetup_attendees FOR SELECT TO public USING (true);
+
+DROP POLICY IF EXISTS "Users can manage own meetup_attendees" ON public.meetup_attendees;
+CREATE POLICY "Users can manage own meetup_attendees"
+ON public.meetup_attendees FOR ALL TO authenticated
+USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
 CREATE TABLE IF NOT EXISTS public.notifications (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -456,15 +488,62 @@ CREATE TABLE IF NOT EXISTS public.mentorships (
   mentee_id uuid REFERENCES public.profiles(id) ON DELETE CASCADE,
   focus_area text,
   status text DEFAULT 'Pending',
+  current_score integer DEFAULT 100,
   start_date timestamptz DEFAULT now(),
   created_at timestamptz DEFAULT now()
 );
+
+ALTER TABLE public.mentorships
+  ADD COLUMN IF NOT EXISTS current_score integer DEFAULT 100,
+  ADD COLUMN IF NOT EXISTS focus_area text,
+  ADD COLUMN IF NOT EXISTS start_date timestamptz DEFAULT now();
+
+ALTER TABLE public.mentorships ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Participants can view mentorships" ON public.mentorships;
+CREATE POLICY "Participants can view mentorships"
+ON public.mentorships FOR SELECT TO authenticated
+USING (auth.uid() = mentor_id OR auth.uid() = mentee_id);
+
+DROP POLICY IF EXISTS "Users can request mentorships" ON public.mentorships;
+CREATE POLICY "Users can request mentorships"
+ON public.mentorships FOR INSERT TO authenticated
+WITH CHECK (auth.uid() = mentee_id OR auth.uid() = mentor_id);
+
+DROP POLICY IF EXISTS "Participants can update mentorships" ON public.mentorships;
+CREATE POLICY "Participants can update mentorships"
+ON public.mentorships FOR UPDATE TO authenticated
+USING (auth.uid() = mentor_id OR auth.uid() = mentee_id);
 
 CREATE TABLE IF NOT EXISTS public.mentorship_score_history (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   mentorship_id uuid REFERENCES public.mentorships(id) ON DELETE CASCADE,
   score integer NOT NULL CHECK (score >= 0 AND score <= 100),
   created_at timestamptz DEFAULT now()
+);
+
+ALTER TABLE public.mentorship_score_history ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Participants can view mentorship_score_history" ON public.mentorship_score_history;
+CREATE POLICY "Participants can view mentorship_score_history"
+ON public.mentorship_score_history FOR SELECT TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.mentorships m
+    WHERE m.id = mentorship_score_history.mentorship_id
+      AND (m.mentor_id = auth.uid() OR m.mentee_id = auth.uid())
+  )
+);
+
+DROP POLICY IF EXISTS "Mentors can insert mentorship_score_history" ON public.mentorship_score_history;
+CREATE POLICY "Mentors can insert mentorship_score_history"
+ON public.mentorship_score_history FOR INSERT TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1 FROM public.mentorships m
+    WHERE m.id = mentorship_score_history.mentorship_id
+      AND m.mentor_id = auth.uid()
+  )
 );
 
 CREATE TABLE IF NOT EXISTS public.messages (

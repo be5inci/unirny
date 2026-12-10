@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Store } from 'lucide-react';
@@ -43,12 +43,12 @@ const DESKTOP_LINKS = [
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const supabase = useMemo(() => createClient(), []);
 
   const [authState, setAuthState] = useState<CachedNavAuth>(navAuthCache);
 
   useEffect(() => {
     let active = true;
+    const supabase = createClient();
 
     async function syncAuth(forceRefresh = false) {
       if (navAuthCache.loaded && !forceRefresh) {
@@ -112,9 +112,10 @@ export function Navbar() {
       active = false;
       subscription.unsubscribe();
     };
-  }, [supabase]);
+  }, []);
 
   const handleSignOut = async () => {
+    const supabase = createClient();
     navAuthCache = { userId: null, email: null, isAdmin: false, loaded: true };
     setAuthState(navAuthCache);
     await supabase.auth.signOut();
