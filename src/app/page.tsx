@@ -4,21 +4,60 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { CalendarIcon, MapPinIcon, ArrowRight } from 'lucide-react';
 import AnnouncementBanner from '@/components/common/AnnouncementBanner';
+import { PollsAndGiveawaysSection } from '@/components/home/PollsAndGiveawaysSection';
 import { createClient } from '@/utils/supabase/server';
+import type { PollEntry, PollGiveaway, PollUserProfile } from '@/lib/polls';
+
+export const dynamic = 'force-dynamic';
 
 export default async function HomePage() {
   const supabase = await createClient();
 
-  const [{ data: events }, { data: announcements }, { data: showcaseItems }] = await Promise.all([
+  const [
+    { data: { user } },
+    { data: events },
+    { data: announcements },
+    { data: showcaseItems },
+    { data: pollsData },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
     supabase.from('events').select('*').order('created_at', { ascending: false }).limit(6),
     supabase.from('announcements').select('*').order('created_at', { ascending: false }).limit(6),
-    supabase.from('showcase_items').select('*').order('created_at', { ascending: false }).limit(6)
+    supabase.from('showcase_items').select('*').order('created_at', { ascending: false }).limit(6),
+    supabase
+      .from('polls_giveaways')
+      .select('*')
+      .eq('is_active', true)
+      .order('created_at', { ascending: false }),
   ]);
 
   const eventsList = events || [];
   // Aktif olanları filtrele (is_active null veya undefined ise de göster)
   const announcementsList = (announcements || []).filter((a: any) => a.is_active !== false);
   const showcaseList = showcaseItems || [];
+  const activePolls = (pollsData || []) as PollGiveaway[];
+
+  let pollEntriesList: PollEntry[] = [];
+  const winnerProfiles: Record<string, PollUserProfile> = {};
+
+  if (activePolls.length > 0) {
+    const pollIds = activePolls.map((p) => p.id);
+    const winnerIds = Array.from(
+      new Set(activePolls.map((p) => p.winner_user_id).filter((id): id is string => Boolean(id)))
+    );
+
+    const [{ data: entriesData }, winnersRes] = await Promise.all([
+      supabase.from('poll_entries').select('id, poll_id, user_id, selected_option, created_at').in('poll_id', pollIds),
+      winnerIds.length > 0
+        ? supabase.from('profiles').select('id, name, avatar').in('id', winnerIds)
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    pollEntriesList = (entriesData || []) as PollEntry[];
+    (winnersRes.data || []).forEach((prof: any) => {
+      winnerProfiles[prof.id] = prof;
+    });
+  }
 
   return (
     <div className="container mx-auto px-4 py-8 space-y-16">
@@ -130,6 +169,14 @@ export default async function HomePage() {
           </div>
         </section>
       </div>
+
+      {/* Oylamalar & Çekilişler */}
+      <PollsAndGiveawaysSection
+        initialItems={activePolls}
+        initialEntries={pollEntriesList}
+        winnerProfiles={winnerProfiles}
+        currentUserId={user?.id || null}
+      />
 
       {/* Faaliyet Vitrini (Neler Yaptık?) */}
       <section className="space-y-6 pt-8">

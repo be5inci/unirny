@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { JuniorNightQrTab } from '@/components/admin/JuniorNightQrTab';
 import { AboutManagementTab } from '@/components/admin/AboutManagementTab';
+import { PollsGiveawaysTab } from '@/components/admin/PollsGiveawaysTab';
 
 export default function AdminPage() {
   const router = useRouter();
@@ -558,10 +559,11 @@ export default function AdminPage() {
         <TabsContent value="content" className="mt-6 space-y-8">
           <Tabs defaultValue="showcase" className="w-full">
             <div className="w-full overflow-x-auto pb-1">
-              <TabsList className="inline-flex sm:grid w-max sm:w-full sm:max-w-xl sm:grid-cols-3 h-10 bg-muted/60">
+              <TabsList className="inline-flex sm:grid w-max sm:w-full sm:max-w-3xl sm:grid-cols-4 h-10 bg-muted/60">
                 <TabsTrigger value="showcase" className="px-3">Neler Yaptık / Vitrin</TabsTrigger>
                 <TabsTrigger value="announcements" className="px-3">Duyurular Panosu</TabsTrigger>
                 <TabsTrigger value="events" className="px-3">Yaklaşan Etkinlikler</TabsTrigger>
+                <TabsTrigger value="polls" className="px-3">Oylamalar &amp; Çekilişler</TabsTrigger>
               </TabsList>
             </div>
 
@@ -984,6 +986,11 @@ export default function AdminPage() {
                   </div>
                 )}
               </div>
+            </TabsContent>
+
+            {/* --- 1.4 OYLAMALAR & ÇEKİLİŞLER --- */}
+            <TabsContent value="polls" className="mt-6">
+              <PollsGiveawaysTab />
             </TabsContent>
           </Tabs>
         </TabsContent>
