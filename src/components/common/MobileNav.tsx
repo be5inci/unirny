@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -24,12 +24,12 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { signOut } from '@/app/auth-actions';
 
 type MobileNavProps = {
   isLoggedIn: boolean;
   userEmail?: string | null;
   isAdmin: boolean;
+  onSignOut?: () => void | Promise<void>;
 };
 
 const NAV_LINKS = [
@@ -45,7 +45,7 @@ const NAV_LINKS = [
   { href: '/about', label: 'Hakkımızda', icon: Info },
 ];
 
-export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
+export function MobileNav({ isLoggedIn, userEmail, isAdmin, onSignOut }: MobileNavProps) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const pathname = usePathname();
@@ -54,31 +54,37 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
     setMounted(true);
   }, []);
 
-  useEffect(() => {
+  const unlockScroll = useCallback(() => {
+    document.body.style.overflow = '';
+    document.documentElement.style.overflow = '';
+  }, []);
+
+  const closeMenu = useCallback(() => {
+    unlockScroll();
     setOpen(false);
-  }, [pathname]);
+  }, [unlockScroll]);
 
   useEffect(() => {
     if (!open) return;
 
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
     document.documentElement.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') closeMenu();
     };
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overflow = prevHtmlOverflow;
+      unlockScroll();
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, closeMenu, unlockScroll]);
 
-  const closeMenu = () => setOpen(false);
+  const handleSignOutClick = async () => {
+    closeMenu();
+    await onSignOut?.();
+  };
 
   return (
     <div className="lg:hidden">
@@ -107,6 +113,7 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
             <div className="flex h-14 shrink-0 items-center justify-between border-b bg-background px-4">
               <Link
                 href="/"
+                prefetch={true}
                 onClick={closeMenu}
                 className="font-bold text-lg tracking-tight"
               >
@@ -129,6 +136,7 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
               {isLoggedIn && (
                 <Link
                   href="/profile"
+                  prefetch={true}
                   onClick={closeMenu}
                   className="mb-4 flex min-h-[56px] shrink-0 items-center gap-3 rounded-xl border bg-muted/40 px-4 py-3 text-sm font-medium hover:bg-muted transition-colors"
                 >
@@ -158,6 +166,7 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
                     <Link
                       key={item.href}
                       href={item.href}
+                      prefetch={true}
                       onClick={closeMenu}
                       className={`flex min-h-[44px] items-center gap-3 rounded-xl px-3.5 text-base font-medium transition-colors ${
                         isActive
@@ -174,6 +183,7 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
                 {isAdmin && (
                   <Link
                     href="/admin"
+                    prefetch={true}
                     onClick={closeMenu}
                     className={`mt-2 flex min-h-[44px] items-center gap-3 rounded-xl border px-3.5 text-base font-semibold transition-colors ${
                       pathname.startsWith('/admin')
@@ -189,22 +199,21 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
 
               <div className="mt-auto pt-6 pb-2 border-t border-border/60">
                 {isLoggedIn ? (
-                  <form action={signOut}>
-                    <Button
-                      variant="destructive"
-                      type="submit"
-                      className="w-full min-h-[44px] justify-center text-base font-medium"
-                    >
-                      <LogOut className="h-4 w-4 mr-2" />
-                      Çıkış Yap
-                    </Button>
-                  </form>
+                  <Button
+                    variant="destructive"
+                    type="button"
+                    onClick={handleSignOutClick}
+                    className="w-full min-h-[44px] justify-center text-base font-medium"
+                  >
+                    <LogOut className="h-4 w-4 mr-2" />
+                    Çıkış Yap
+                  </Button>
                 ) : (
                   <div className="grid grid-cols-2 gap-3">
                     <Button
                       variant="outline"
                       className="w-full min-h-[44px]"
-                      render={<Link href="/login" onClick={closeMenu} />}
+                      render={<Link href="/login" prefetch={true} onClick={closeMenu} />}
                     >
                       <LogIn className="h-4 w-4 mr-1.5" />
                       Giriş Yap
@@ -212,7 +221,7 @@ export function MobileNav({ isLoggedIn, userEmail, isAdmin }: MobileNavProps) {
                     <Button
                       variant="default"
                       className="w-full min-h-[44px]"
-                      render={<Link href="/register" onClick={closeMenu} />}
+                      render={<Link href="/register" prefetch={true} onClick={closeMenu} />}
                     >
                       <UserPlus className="h-4 w-4 mr-1.5" />
                       Kayıt Ol
