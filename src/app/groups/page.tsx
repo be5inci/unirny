@@ -349,10 +349,10 @@ export default function GroupsPage() {
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-6xl">
-      <div className="flex justify-between items-center mb-8">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Topluluklar</h1>
-          <p className="text-muted-foreground mt-1">İlgi alanlarınıza uygun topluluklara katılın ve tartışmalara dahil olun.</p>
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Topluluklar</h1>
+          <p className="text-sm sm:text-base text-muted-foreground mt-1">İlgi alanlarınıza uygun topluluklara katılın ve tartışmalara dahil olun.</p>
         </div>
 
         <Dialog open={open} onOpenChange={(val) => {
@@ -372,13 +372,13 @@ export default function GroupsPage() {
           }
           setOpen(val);
         }}>
-          <DialogTrigger render={<Button onClick={(e) => {
+          <DialogTrigger render={<Button className="w-full sm:w-auto shrink-0" onClick={(e) => {
             if (currentUserRole === 'viewer') {
               e.preventDefault();
               toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
             }
           }}>+ Topluluk Oluştur</Button>} />
-          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          <DialogContent className="max-w-[95vw] sm:max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Yeni Topluluk Oluştur</DialogTitle>
               <DialogDescription>Ortak ilgi alanlarına sahip insanları bir araya getirin.</DialogDescription>
@@ -496,7 +496,7 @@ export default function GroupsPage() {
       ) : groups.length === 0 ? (
         <p className="text-muted-foreground">Henüz topluluk oluşturulmamış.</p>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {groups.map((group) => {
             const isOpen = group.is_open !== false;
             const isPendingApproval = group.status === 'pending';
@@ -555,8 +555,8 @@ export default function GroupsPage() {
                     )}
                   </div>
 
-                  <div>
-                    <CardTitle className="text-xl">{group.name}</CardTitle>
+                  <div className="min-w-0">
+                    <CardTitle className="text-xl break-words">{group.name}</CardTitle>
                     {(group.university || group.faculty) && (
                       <div className="flex flex-wrap gap-1.5 mt-2">
                         {group.university && (
@@ -576,16 +576,16 @@ export default function GroupsPage() {
                   </div>
 
                   {group.purpose && (
-                    <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2">
+                    <div className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground flex items-start gap-2 min-w-0">
                       <Target className="w-3.5 h-3.5 text-primary shrink-0 mt-0.5" />
-                      <p className="line-clamp-2">
+                      <p className="line-clamp-2 break-words min-w-0">
                         <span className="font-medium text-foreground">Amaç: </span>
                         {group.purpose}
                       </p>
                     </div>
                   )}
 
-                  <CardDescription className="line-clamp-2">
+                  <CardDescription className="line-clamp-2 break-words">
                     {group.description}
                   </CardDescription>
                 </CardHeader>

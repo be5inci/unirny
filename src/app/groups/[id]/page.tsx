@@ -630,9 +630,9 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
   return (
     <div className="container mx-auto px-4 py-8 max-w-5xl min-h-[calc(100vh-4rem)] flex flex-col">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-        <div>
-          <div className="flex items-center gap-3 mb-2 flex-wrap">
-            <h1 className="text-3xl font-bold tracking-tight">{group.name}</h1>
+        <div className="min-w-0 w-full md:w-auto">
+          <div className="flex items-center gap-2 sm:gap-3 mb-2 flex-wrap">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight break-words">{group.name}</h1>
             {group.status === 'pending' && (
               <Badge className="bg-amber-500 hover:bg-amber-600 text-white font-medium">
                 Onay Bekliyor
@@ -648,7 +648,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
             </Badge>
           </div>
           <div className="flex items-center gap-2 flex-wrap text-muted-foreground text-sm">
-            <span>{group.category}</span>
+            <span className="break-words">{group.category}</span>
             {isFounderOwner && (
               <>
                 <span>•</span>
@@ -662,22 +662,22 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
           {(group.university || group.faculty) && (
             <div className="flex items-center gap-2 flex-wrap mt-2.5">
               {group.university && (
-                <Badge variant="secondary" className="text-xs font-normal gap-1.5 py-1">
+                <Badge variant="secondary" className="text-xs font-normal gap-1.5 py-1 max-w-full">
                   <GraduationCap className="w-3.5 h-3.5 shrink-0" />
-                  {group.university}
+                  <span className="truncate">{group.university}</span>
                 </Badge>
               )}
               {group.faculty && (
-                <Badge variant="outline" className="text-xs font-normal gap-1.5 py-1">
+                <Badge variant="outline" className="text-xs font-normal gap-1.5 py-1 max-w-full">
                   <Building2 className="w-3.5 h-3.5 shrink-0" />
-                  {group.faculty}
+                  <span className="truncate">{group.faculty}</span>
                 </Badge>
               )}
             </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto flex-wrap">
           {(isOwner || isFounderMember || isAdminRole) && currentUserRole !== 'viewer' && (
             <Button
               variant={isOpen ? 'outline' : 'default'}
@@ -833,7 +833,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
                   <Target className="w-4 h-4 text-primary shrink-0" />
                   <span>Topluluk Amacı</span>
                 </div>
-                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line break-words">
                   {group.purpose}
                 </p>
               </div>
@@ -843,7 +843,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
                 <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Hakkında
                 </span>
-                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line break-words">
                   {group.description}
                 </p>
               </div>

@@ -100,7 +100,7 @@ export default function NotificationBell() {
           </Badge>
         )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-80">
+      <DropdownMenuContent align="end" className="w-80 max-w-[calc(100vw-1rem)]">
         <div className="flex justify-between items-center px-4 py-2 border-b">
           <span className="font-semibold text-sm">Bildirimler</span>
           {unreadCount > 0 && (

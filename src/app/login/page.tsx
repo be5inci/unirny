@@ -10,8 +10,8 @@ export default async function LoginPage(props: { searchParams: Promise<{ message
   const { message, error } = searchParams;
 
   return (
-    <div className="container flex h-screen w-full flex-col items-center justify-center">
-      <Card className="w-[400px]">
+    <div className="container mx-auto flex min-h-[calc(100vh-4rem)] w-full flex-col items-center justify-center px-4 py-12">
+      <Card className="w-full max-w-[400px]">
         <CardHeader className="space-y-1">
           <CardTitle className="text-2xl text-center">Giriş Yap</CardTitle>
           <CardDescription className="text-center">

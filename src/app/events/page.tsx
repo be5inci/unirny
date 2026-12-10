@@ -268,14 +268,14 @@ export default function EventsPage() {
   return (
     <div className="container mx-auto px-4 py-8 max-w-6xl">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Etkinlikler & Kitle Fonlama</h1>
-          <p className="text-muted-foreground mt-1">Yaklaşan etkinlikleri keşfet veya bütçeli bir organizasyon başlat.</p>
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Etkinlikler & Kitle Fonlama</h1>
+          <p className="text-sm sm:text-base text-muted-foreground mt-1">Yaklaşan etkinlikleri keşfet veya bütçeli bir organizasyon başlat.</p>
         </div>
 
         <Dialog open={openCreate} onOpenChange={(open) => { if (!isCreating) setOpenCreate(open); }}>
-          <DialogTrigger render={<Button>Yeni Etkinlik Düzenle</Button>} />
-          <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogTrigger render={<Button className="w-full md:w-auto shrink-0">Yeni Etkinlik Düzenle</Button>} />
+          <DialogContent className="max-w-[95vw] sm:max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Yeni Etkinlik Oluştur</DialogTitle>
               <DialogDescription>Topluluğu bir araya getirecek bir organizasyon planla.</DialogDescription>
@@ -285,11 +285,11 @@ export default function EventsPage() {
                 <label className="text-sm font-medium">Başlık</label>
                 <Input value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} required />
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Kategori</label>
                   <Select value={formData.category} onValueChange={v => setFormData({...formData, category: v || 'Buluşma'})}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="Buluşma">Buluşma</SelectItem>
                       <SelectItem value="Spor">Spor</SelectItem>
@@ -304,7 +304,7 @@ export default function EventsPage() {
                   <Input type="datetime-local" value={formData.event_date} onChange={e => setFormData({...formData, event_date: e.target.value})} required />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Konum</label>
                   <Input placeholder="Örn: Merkez Kampüs Çimler" value={formData.location} onChange={e => setFormData({...formData, location: e.target.value})} required />
@@ -321,7 +321,7 @@ export default function EventsPage() {
 
               <div className="pt-4 border-t">
                 <h4 className="font-semibold text-sm mb-3 text-primary">Kitle Fonlama / Bütçe (Opsiyonel)</h4>
-                <div className="grid grid-cols-2 gap-4 mb-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Hedef Bütçe (TL)</label>
                     <Input type="number" value={formData.target_budget} onChange={e => setFormData({...formData, target_budget: e.target.value})} />
@@ -331,7 +331,7 @@ export default function EventsPage() {
                     <Input type="number" value={formData.cost_per_person} onChange={e => setFormData({...formData, cost_per_person: e.target.value})} />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Ödeme IBAN</label>
                     <Input placeholder="TR..." value={formData.iban} onChange={e => setFormData({...formData, iban: e.target.value})} />
@@ -343,9 +343,9 @@ export default function EventsPage() {
                 </div>
               </div>
 
-              <div className="flex justify-end pt-4">
-                <Button type="button" variant="ghost" className="mr-2" disabled={isCreating} onClick={() => setOpenCreate(false)}>İptal</Button>
-                <Button type="submit" disabled={isCreating}>
+              <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 pt-4">
+                <Button type="button" variant="ghost" className="w-full sm:w-auto" disabled={isCreating} onClick={() => setOpenCreate(false)}>İptal</Button>
+                <Button type="submit" className="w-full sm:w-auto" disabled={isCreating}>
                   {isCreating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   {isCreating ? 'Oluşturuluyor...' : 'Etkinlik Oluştur'}
                 </Button>
@@ -366,7 +366,7 @@ export default function EventsPage() {
         </div>
         <div className="w-full md:w-64">
           <Select onValueChange={(val) => setFilterCategory(val || "")} value={filterCategory}>
-            <SelectTrigger><SelectValue placeholder="Kategori" /></SelectTrigger>
+            <SelectTrigger className="w-full"><SelectValue placeholder="Kategori" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="All">Tüm Kategoriler</SelectItem>
               <SelectItem value="Buluşma">Buluşma</SelectItem>
@@ -388,7 +388,7 @@ export default function EventsPage() {
           <h3 className="text-lg font-medium">Yaklaşan etkinlik bulunamadı.</h3>
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {events.map(event => {
             const isFull = event.quota && event.participants.length >= event.quota;
             const progress = event.target_budget > 0 ? Math.min(Math.round((event.totalCollected / event.target_budget) * 100), 100) : 0;
@@ -419,8 +419,8 @@ export default function EventsPage() {
                       )}
                     </div>
                   </div>
-                  <CardTitle className="text-xl leading-tight">{event.title}</CardTitle>
-                  <CardDescription className="line-clamp-2">{event.description || 'Detay yok.'}</CardDescription>
+                  <CardTitle className="text-xl leading-tight break-words">{event.title}</CardTitle>
+                  <CardDescription className="line-clamp-2 break-words">{event.description || 'Detay yok.'}</CardDescription>
                 </CardHeader>
                 
                 <CardContent className="flex-1 pb-3 pl-5 text-sm space-y-3 text-muted-foreground">
@@ -469,8 +469,8 @@ export default function EventsPage() {
                               </DialogDescription>
                             </DialogHeader>
                             <div className="bg-muted/50 p-3 rounded-md text-sm mb-2 space-y-1">
-                              <p><span className="font-semibold">Alıcı:</span> {event.iban_name || 'Belirtilmedi'}</p>
-                              <p className="font-mono"><span className="font-semibold font-sans">IBAN:</span> {event.iban || 'Belirtilmedi'}</p>
+                              <p className="break-words"><span className="font-semibold">Alıcı:</span> {event.iban_name || 'Belirtilmedi'}</p>
+                              <p className="font-mono break-all"><span className="font-semibold font-sans">IBAN:</span> {event.iban || 'Belirtilmedi'}</p>
                             </div>
                             <div className="space-y-4 py-2">
                               <div className="space-y-2">
@@ -568,14 +568,14 @@ export default function EventsPage() {
                     <div className="flex gap-2 items-center">
                       <Input 
                         placeholder="Bir şeyler yaz..." 
-                        className="h-8 text-xs" 
+                        className="h-10 sm:h-8 text-base sm:text-xs" 
                         value={newComment[event.id] || ''}
                         onChange={(e) => setNewComment({...newComment, [event.id]: e.target.value})}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') handleCommentSubmit(event.id);
                         }}
                       />
-                      <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-primary" onClick={() => handleCommentSubmit(event.id)}>
+                      <Button size="icon" variant="ghost" className="h-10 w-10 sm:h-8 sm:w-8 shrink-0 text-primary" onClick={() => handleCommentSubmit(event.id)}>
                         <Send className="w-4 h-4" />
                       </Button>
                     </div>
@@ -609,9 +609,9 @@ export default function EventsPage() {
                           </Button>
                         }
                       />
-                      <DialogContent className="sm:max-w-md text-center flex flex-col items-center py-10">
+                      <DialogContent className="max-w-[95vw] sm:max-w-md text-center flex flex-col items-center py-8 sm:py-10">
                         <DialogHeader>
-                          <DialogTitle className="text-center">{event.title} Bileti</DialogTitle>
+                          <DialogTitle className="text-center break-words">{event.title} Bileti</DialogTitle>
                           <DialogDescription className="text-center">
                             Girişte bu QR kodu görevliye okutun.
                           </DialogDescription>
@@ -627,7 +627,7 @@ export default function EventsPage() {
                           />
                         </div>
                         
-                        <p className="text-sm font-medium mt-6 text-foreground">{user?.email}</p>
+                        <p className="text-sm font-medium mt-6 text-foreground break-all">{user?.email}</p>
                         <p className="text-xs text-muted-foreground mt-1">Katılım onaylandı: {formatDate(new Date().toISOString())}</p>
                       </DialogContent>
                     </Dialog>

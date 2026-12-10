@@ -93,10 +93,10 @@ export function ItemDetailModal({ item, isOpen, onClose, currentUserId, onItemUp
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-4xl p-0 overflow-hidden bg-background h-[90vh] md:h-auto md:max-h-[85vh] flex flex-col md:flex-row">
+      <DialogContent className="max-w-[95vw] sm:max-w-4xl p-0 overflow-hidden bg-background h-[90vh] md:h-auto md:max-h-[85vh] flex flex-col md:flex-row">
         
         {/* Left Side: Images */}
-        <div className="w-full md:w-1/2 bg-muted relative h-64 md:h-auto min-h-[300px]">
+        <div className="w-full md:w-1/2 bg-muted relative h-56 sm:h-64 md:h-auto md:min-h-[300px] shrink-0">
           {item.images && item.images.length > 0 ? (
             <>
               <Image

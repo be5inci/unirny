@@ -508,7 +508,7 @@ export function JuniorNightQrTab() {
 
           {/* Sıralı Tablo */}
           <div className="overflow-x-auto rounded-xl border">
-            <table className="w-full text-sm text-left">
+            <table className="w-full min-w-[540px] text-sm text-left">
               <thead className="bg-muted/60 text-xs uppercase text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3 w-14">Sıra</th>
@@ -636,7 +636,7 @@ export function JuniorNightQrTab() {
           </div>
 
           {/* 12+ Poster QR Kartları */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {posters.map((poster) => {
               const targetUrl = buildPosterUrl(poster.code);
               const scanCount = countByPoster[poster.code] || 0;

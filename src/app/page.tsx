@@ -24,29 +24,29 @@ export default async function HomePage() {
     <div className="container mx-auto px-4 py-8 space-y-16">
       <AnnouncementBanner />
       {/* Hero Section */}
-      <section className="text-center space-y-6 py-12 md:py-24">
-        <h1 className="text-4xl md:text-6xl font-extrabold tracking-tight mb-6">
+      <section className="text-center space-y-6 py-8 sm:py-12 md:py-24">
+        <h1 className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight mb-4 sm:mb-6 break-words">
           unirny <span className="text-primary">Topluluk Platformu</span>
         </h1>
-        <p className="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto">
+        <p className="text-base sm:text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto">
           Projeler üretin, yeni insanlarla tanışın ve mentörlük süreçleriyle kariyerinize yön verin.
         </p>
-        <div className="flex justify-center gap-4">
-          <Button render={<Link href="/feed" />} size="lg">
+        <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 max-w-md sm:max-w-none mx-auto">
+          <Button render={<Link href="/feed" />} size="lg" className="w-full sm:w-auto">
             Hemen Başla
           </Button>
-          <Button variant="outline" size="lg" render={<Link href="/about" />}>
+          <Button variant="outline" size="lg" render={<Link href="/about" />} className="w-full sm:w-auto">
             Daha Fazla Bilgi
           </Button>
         </div>
       </section>
 
-      <div className="grid md:grid-cols-2 gap-12">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-12">
         {/* Etkinlik Takvimi */}
-        <section className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold tracking-tight">Yaklaşan Etkinlikler</h2>
-            <Link href="/events" className="text-sm font-medium text-primary hover:underline flex items-center gap-1">
+        <section className="space-y-6 min-w-0">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Yaklaşan Etkinlikler</h2>
+            <Link href="/events" className="text-sm font-medium text-primary hover:underline flex items-center gap-1 shrink-0">
               Tümünü Gör <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -59,32 +59,32 @@ export default async function HomePage() {
               eventsList.map((event: any) => {
                 const eventDateVal = event.event_date || event.date;
                 return (
-                  <Card key={event.id} className="hover:border-primary/40 transition-colors">
+                  <Card key={event.id} className="hover:border-primary/40 transition-colors overflow-hidden">
                     <CardHeader>
                       <div className="flex justify-between items-start gap-2">
-                        <CardTitle className="text-xl">{event.title}</CardTitle>
-                        <Badge variant={event.category === 'Online' || event.type === 'Online' ? 'secondary' : 'default'}>
+                        <CardTitle className="text-lg sm:text-xl break-words min-w-0">{event.title}</CardTitle>
+                        <Badge variant={event.category === 'Online' || event.type === 'Online' ? 'secondary' : 'default'} className="shrink-0">
                           {event.category || event.type || 'Etkinlik'}
                         </Badge>
                       </div>
                       {eventDateVal && (
                         <CardDescription className="flex items-center gap-2 mt-2">
-                          <CalendarIcon className="w-4 h-4" />
-                          {new Date(eventDateVal).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}
+                          <CalendarIcon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{new Date(eventDateVal).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</span>
                         </CardDescription>
                       )}
                       {event.location && (
-                        <CardDescription className="flex items-center gap-2">
-                          <MapPinIcon className="w-4 h-4" />
-                          {event.location}
+                        <CardDescription className="flex items-center gap-2 min-w-0">
+                          <MapPinIcon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{event.location}</span>
                         </CardDescription>
                       )}
                     </CardHeader>
                     {event.description && (
                       <CardContent>
-                        <p className="text-sm text-muted-foreground line-clamp-2">{event.description}</p>
+                        <p className="text-sm text-muted-foreground line-clamp-2 break-words">{event.description}</p>
                         {event.speaker && (
-                          <p className="text-sm font-medium mt-2">Konuşmacı: {event.speaker}</p>
+                          <p className="text-sm font-medium mt-2 break-words">Konuşmacı: {event.speaker}</p>
                         )}
                       </CardContent>
                     )}
@@ -96,9 +96,9 @@ export default async function HomePage() {
         </section>
 
         {/* Duyurular Panosu */}
-        <section className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold tracking-tight">Duyurular Panosu</h2>
+        <section className="space-y-6 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Duyurular Panosu</h2>
           </div>
           <div className="grid gap-4">
             {announcementsList.length === 0 ? (
@@ -107,11 +107,11 @@ export default async function HomePage() {
               </Card>
             ) : (
               announcementsList.map((announcement: any) => (
-                <Card key={announcement.id} className="hover:border-primary/40 transition-colors">
+                <Card key={announcement.id} className="hover:border-primary/40 transition-colors overflow-hidden">
                   <CardHeader>
                     <div className="flex justify-between items-start gap-2">
-                      <CardTitle className="text-lg">{announcement.title}</CardTitle>
-                      <Badge variant={announcement.type === 'warning' || announcement.priority === 'High' ? 'destructive' : 'secondary'}>
+                      <CardTitle className="text-lg break-words min-w-0">{announcement.title}</CardTitle>
+                      <Badge variant={announcement.type === 'warning' || announcement.priority === 'High' ? 'destructive' : 'secondary'} className="shrink-0">
                         {announcement.type === 'warning' ? 'Uyarı' : announcement.type === 'info' ? 'Bilgi' : (announcement.type || 'Duyuru')}
                       </Badge>
                     </div>
@@ -122,7 +122,7 @@ export default async function HomePage() {
                     )}
                   </CardHeader>
                   <CardContent>
-                    <p className="text-sm text-muted-foreground">{announcement.content}</p>
+                    <p className="text-sm text-muted-foreground break-words">{announcement.content}</p>
                   </CardContent>
                 </Card>
               ))
@@ -134,7 +134,7 @@ export default async function HomePage() {
       {/* Faaliyet Vitrini (Neler Yaptık?) */}
       <section className="space-y-6 pt-8">
         <div className="text-center space-y-2">
-          <h2 className="text-2xl font-bold tracking-tight">Neler Yaptık?</h2>
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Neler Yaptık?</h2>
           <p className="text-sm text-muted-foreground max-w-xl mx-auto">
             Topluluğumuz bünyesinde hayata geçirilen projeler, etkinlikler ve kazanımlar.
           </p>
@@ -145,20 +145,20 @@ export default async function HomePage() {
             <p className="text-sm text-muted-foreground">Henüz vitrin içeriği eklenmedi.</p>
           </Card>
         ) : (
-          <div className="grid md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {showcaseList.map((item: any) => (
-              <Card key={item.id} className="hover:shadow-md transition-shadow flex flex-col justify-between">
+              <Card key={item.id} className="hover:shadow-md transition-shadow flex flex-col justify-between overflow-hidden">
                 <CardHeader>
                   <div className="flex justify-between items-start gap-2">
-                    <CardTitle className="text-lg font-semibold">{item.title}</CardTitle>
+                    <CardTitle className="text-lg font-semibold break-words min-w-0">{item.title}</CardTitle>
                     {item.metric && (
-                      <Badge variant="secondary" className="font-bold text-primary bg-primary/10 shrink-0">
+                      <Badge variant="secondary" className="font-bold text-primary bg-primary/10 shrink-0 max-w-[45%] truncate">
                         {item.metric}
                       </Badge>
                     )}
                   </div>
                   {item.description && (
-                    <CardDescription className="text-sm leading-relaxed mt-2 line-clamp-3">
+                    <CardDescription className="text-sm leading-relaxed mt-2 line-clamp-3 break-words">
                       {item.description}
                     </CardDescription>
                   )}

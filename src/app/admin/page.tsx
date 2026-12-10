@@ -580,31 +580,35 @@ export default function AdminPage() {
       </div>
 
       <Tabs defaultValue="content" className="w-full">
-        <TabsList className={`grid w-full ${isSuperAdmin ? 'max-w-4xl grid-cols-2 sm:grid-cols-5 h-auto sm:h-9' : 'max-w-3xl grid-cols-2 sm:grid-cols-4 h-auto sm:h-9'}`}>
-          <TabsTrigger value="content">Vitrin & İçerik Yönetimi</TabsTrigger>
-          <TabsTrigger value="moderation">Üye & Moderasyon</TabsTrigger>
-          <TabsTrigger value="communities">Topluluklar ({groups.filter(g => g.status === 'pending').length} Bekleyen)</TabsTrigger>
-          <TabsTrigger value="qr" className="flex items-center gap-1.5">
-            <QrCode className="w-3.5 h-3.5" />
-            Junior Night QR
-          </TabsTrigger>
-          {isSuperAdmin && (
-            <TabsTrigger value="about" className="data-[state=active]:bg-purple-600 data-[state=active]:text-white font-medium">
-              Hakkımızda Yönetimi
+        <div className="w-full overflow-x-auto pb-1">
+          <TabsList className={`inline-flex sm:grid w-max sm:w-full h-11 sm:h-10 ${isSuperAdmin ? 'sm:max-w-4xl sm:grid-cols-5' : 'sm:max-w-3xl sm:grid-cols-4'}`}>
+            <TabsTrigger value="content" className="px-3">Vitrin & İçerik Yönetimi</TabsTrigger>
+            <TabsTrigger value="moderation" className="px-3">Üye & Moderasyon</TabsTrigger>
+            <TabsTrigger value="communities" className="px-3">Topluluklar ({groups.filter(g => g.status === 'pending').length} Bekleyen)</TabsTrigger>
+            <TabsTrigger value="qr" className="flex items-center gap-1.5 px-3">
+              <QrCode className="w-3.5 h-3.5" />
+              Junior Night QR
             </TabsTrigger>
-          )}
-        </TabsList>
+            {isSuperAdmin && (
+              <TabsTrigger value="about" className="px-3 data-[state=active]:bg-purple-600 data-[state=active]:text-white font-medium">
+                Hakkımızda Yönetimi
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </div>
         
         {/* ======================================================== */}
         {/* 1. VİTRİN & İÇERİK YÖNETİMİ SEKMESİ                     */}
         {/* ======================================================== */}
         <TabsContent value="content" className="mt-6 space-y-8">
           <Tabs defaultValue="showcase" className="w-full">
-            <TabsList className="grid w-full max-w-xl grid-cols-3 bg-muted/60">
-              <TabsTrigger value="showcase">Neler Yaptık / Vitrin</TabsTrigger>
-              <TabsTrigger value="announcements">Duyurular Panosu</TabsTrigger>
-              <TabsTrigger value="events">Yaklaşan Etkinlikler</TabsTrigger>
-            </TabsList>
+            <div className="w-full overflow-x-auto pb-1">
+              <TabsList className="inline-flex sm:grid w-max sm:w-full sm:max-w-xl sm:grid-cols-3 h-10 bg-muted/60">
+                <TabsTrigger value="showcase" className="px-3">Neler Yaptık / Vitrin</TabsTrigger>
+                <TabsTrigger value="announcements" className="px-3">Duyurular Panosu</TabsTrigger>
+                <TabsTrigger value="events" className="px-3">Yaklaşan Etkinlikler</TabsTrigger>
+              </TabsList>
+            </div>
 
             {/* --- 1.1 NELER YAPTIK / VİTRİN --- */}
             <TabsContent value="showcase" className="mt-6 space-y-8">
@@ -1042,8 +1046,8 @@ export default function AdminPage() {
             </CardHeader>
             <CardContent>
               {loading ? <p>Yükleniyor...</p> : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm text-left">
+                <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
+                  <table className="w-full min-w-[640px] text-sm text-left">
                     <thead className="bg-muted">
                       <tr>
                         <th className="p-3">Kullanıcı (Name)</th>

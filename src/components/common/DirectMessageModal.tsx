@@ -283,7 +283,7 @@ export function DirectMessageModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-xl p-0 overflow-hidden flex flex-col h-[600px] max-h-[85vh]">
+      <DialogContent className="max-w-[95vw] sm:max-w-xl p-0 overflow-hidden flex flex-col h-[85vh] sm:h-[600px] max-h-[88vh]">
         {/* Modal Header */}
         <DialogHeader className="p-4 border-b bg-card/60 backdrop-blur flex flex-row items-center justify-between space-y-0">
           <div className="flex items-center gap-3">

@@ -297,7 +297,7 @@ function HomeworksContent() {
               </Button>
             }
           />
-          <DialogContent className="max-w-2xl">
+          <DialogContent className="max-w-[95vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Kaynak Yükle</DialogTitle>
               <DialogDescription>Ders materyallerini toplulukla paylaşın.</DialogDescription>
@@ -308,7 +308,7 @@ function HomeworksContent() {
                 <Input type="file" onChange={handleFileChange} accept=".pdf,.doc,.docx,.zip,.png,.jpg,.jpeg" required />
               </div>
               
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Başlık</label>
                   <Input placeholder="Örn: Vize Hazırlık Notları" value={formData.title} onChange={e => setFormData({...formData, title: e.target.value})} required />

@@ -927,7 +927,7 @@ function FeedContent() {
                 <div className="flex-1 space-y-3">
                   <Textarea 
                     placeholder="Neler düşünüyorsun? (#etiket ekleyebilirsin)"
-                    className="resize-none min-h-[100px] bg-muted/30 focus-visible:ring-primary/20 rounded-xl text-sm"
+                    className="resize-none min-h-[100px] bg-muted/30 focus-visible:ring-primary/20 rounded-xl text-base sm:text-sm"
                     value={newPostContent}
                     onChange={(e) => setNewPostContent(e.target.value)}
                     maxLength={500}
@@ -983,7 +983,7 @@ function FeedContent() {
 
                       {/* Kategori Seçimi Dropdown'ı (Opsiyonel) */}
                       <Select value={postCategory} onValueChange={(val) => setPostCategory(val || 'Genel')}>
-                        <SelectTrigger className="w-[140px] sm:w-[155px] h-8 text-xs bg-muted/40 border-border/60">
+                        <SelectTrigger className="w-full sm:w-[155px] h-9 sm:h-8 text-base sm:text-xs bg-muted/40 border-border/60">
                           <SelectValue placeholder="Kategori Seç" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1065,17 +1065,17 @@ function FeedContent() {
                 return (
                   <Card key={post.id} className="p-4 sm:p-5 hover:shadow-md transition-shadow rounded-2xl border-border/60">
                     {/* Post Header */}
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex items-center gap-3">
-                        <Avatar className="w-10 h-10 border border-border">
+                    <div className="flex justify-between items-start gap-2 mb-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Avatar className="w-10 h-10 border border-border shrink-0">
                           <AvatarImage src={authorAvatar} />
                           <AvatarFallback>{isAnon ? '?' : authorName[0]}</AvatarFallback>
                         </Avatar>
-                        <div>
-                          <div className="font-semibold text-sm leading-tight flex items-center gap-2">
-                            <span>{authorName}</span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm leading-tight flex items-center gap-1.5 flex-wrap">
+                            <span className="truncate max-w-full">{authorName}</span>
                             {!isAnon && post.author?.title && (
-                              <span className="text-xs font-normal text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md">
+                              <span className="text-xs font-normal text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md truncate max-w-[180px]">
                                 · {post.author.title}
                               </span>
                             )}
@@ -1085,7 +1085,7 @@ function FeedContent() {
                               </Badge>
                             )}
                           </div>
-                          <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-2">
+                          <div className="text-xs text-muted-foreground mt-0.5 flex items-center gap-2 flex-wrap">
                             <span>{timeAgo(post.created_at)}</span>
                             {isAnon && user?.id === post.author_id && (
                                <span className="text-primary opacity-80">(Anonim Olarak Paylaştın)</span>
@@ -1101,7 +1101,7 @@ function FeedContent() {
                         <Button 
                           variant="ghost" 
                           size="icon" 
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10" 
+                          className="h-10 w-10 sm:h-8 sm:w-8 shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10" 
                           onClick={() => handleDeletePost(post.id)}
                           title="Gönderiyi Sil"
                         >
@@ -1111,7 +1111,7 @@ function FeedContent() {
                     </div>
 
                     {/* Post Content */}
-                    <div className="whitespace-pre-wrap text-[15px] mb-3 text-foreground/90 leading-relaxed">
+                    <div className="whitespace-pre-wrap break-words text-[15px] mb-3 text-foreground/90 leading-relaxed">
                       {formatContentWithHashtags(post.content)}
                     </div>
 
@@ -1211,12 +1211,12 @@ function FeedContent() {
                                 <AvatarImage src={comment.author?.avatar_url || `https://ui-avatars.com/api/?name=${comment.author?.name || 'A'}`} />
                                 <AvatarFallback>C</AvatarFallback>
                               </Avatar>
-                              <div className="bg-muted/50 rounded-xl p-2.5 px-3 text-xs sm:text-sm flex-1">
-                                <div className="font-semibold flex items-center justify-between">
-                                  <span>{comment.author?.name || 'Anonim'}</span>
-                                  <span className="text-[11px] text-muted-foreground font-normal">{timeAgo(comment.created_at)}</span>
+                              <div className="bg-muted/50 rounded-xl p-2.5 px-3 text-xs sm:text-sm flex-1 min-w-0">
+                                <div className="font-semibold flex items-center justify-between gap-2">
+                                  <span className="truncate">{comment.author?.name || 'Anonim'}</span>
+                                  <span className="text-[11px] text-muted-foreground font-normal shrink-0">{timeAgo(comment.created_at)}</span>
                                 </div>
-                                <div className="mt-1 leading-snug">{comment.content}</div>
+                                <div className="mt-1 leading-snug break-words">{comment.content}</div>
                               </div>
                             </div>
                           ))}
@@ -1227,22 +1227,22 @@ function FeedContent() {
 
                         {/* Add Comment Input */}
                         {user && (
-                          <div className="flex gap-2 mt-2">
+                          <div className="flex gap-2 mt-2 items-center">
                             <Avatar className="w-8 h-8 shrink-0">
                               <AvatarImage src={profile?.avatar_url || `https://ui-avatars.com/api/?name=${user.email}`} />
                               <AvatarFallback>{(profile?.name || user.email || 'U')[0].toUpperCase()}</AvatarFallback>
                             </Avatar>
-                            <div className="flex flex-1 gap-2">
+                            <div className="flex flex-1 gap-2 min-w-0">
                               <Input 
                                 placeholder="Yorum yaz..." 
-                                className="h-9 text-xs sm:text-sm bg-muted/30 focus-visible:ring-primary/20 rounded-xl"
+                                className="h-10 sm:h-9 text-base sm:text-sm bg-muted/30 focus-visible:ring-primary/20 rounded-xl"
                                 value={newComments[post.id] || ''}
                                 onChange={(e) => setNewComments(prev => ({...prev, [post.id]: e.target.value}))}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') handleCommentSubmit(post.id);
                                 }}
                               />
-                              <Button size="icon" className="h-9 w-9 shrink-0 rounded-xl" onClick={() => handleCommentSubmit(post.id)}>
+                              <Button size="icon" className="h-10 w-10 sm:h-9 sm:w-9 shrink-0 rounded-xl" onClick={() => handleCommentSubmit(post.id)}>
                                 <Send className="w-4 h-4" />
                               </Button>
                             </div>

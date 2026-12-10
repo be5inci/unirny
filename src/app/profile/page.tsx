@@ -150,9 +150,9 @@ export default function ProfilePage() {
             
             <div className="flex-1 text-center md:text-left mt-2 md:mt-4 space-y-2">
               <div className="flex flex-col md:flex-row md:justify-between md:items-start gap-4">
-                <div>
-                  <h1 className="text-3xl font-bold tracking-tight text-foreground">{user?.name || 'İsimsiz Kullanıcı'}</h1>
-                  <p className="text-muted-foreground font-medium flex items-center justify-center md:justify-start gap-1 mt-1">
+                <div className="min-w-0">
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground break-words">{user?.name || 'İsimsiz Kullanıcı'}</h1>
+                  <p className="text-muted-foreground font-medium flex items-center justify-center md:justify-start gap-1 mt-1 break-words">
                     {user?.major || user?.faculty ? (
                       <><GraduationCap className="w-4 h-4" /> {user?.major || 'Bölüm Belirtilmemiş'} {user?.faculty ? `(${user.faculty})` : ''}</>
                     ) : (
@@ -169,7 +169,7 @@ export default function ProfilePage() {
                       <DialogTitle>Profilimi Düzenle</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
-                      <div className="grid grid-cols-2 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-2">
                           <label className="text-sm font-medium">Fakülte</label>
                           <Input placeholder="Örn: Mühendislik Fakültesi" value={editForm.faculty} onChange={e => setEditForm({...editForm, faculty: e.target.value})} />
@@ -182,7 +182,7 @@ export default function ProfilePage() {
                       <div className="space-y-2">
                         <label className="text-sm font-medium">Sınıf</label>
                         <Select value={editForm.class_level} onValueChange={v => setEditForm({...editForm, class_level: v || ''})}>
-                          <SelectTrigger><SelectValue placeholder="Sınıf Seçin" /></SelectTrigger>
+                          <SelectTrigger className="w-full"><SelectValue placeholder="Sınıf Seçin" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="Hazırlık">Hazırlık</SelectItem>
                             <SelectItem value="1. Sınıf">1. Sınıf</SelectItem>

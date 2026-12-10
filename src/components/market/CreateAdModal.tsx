@@ -141,7 +141,7 @@ export function CreateAdModal({ isOpen, onClose, onSuccess, userId }: CreateAdMo
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-      <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-[95vw] sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Yeni İlan Ver</DialogTitle>
           <DialogDescription>
