@@ -53,7 +53,7 @@ export default function RootLayout({
           </div>
           <MobileBottomBar />
           <ClientUtilities />
-          <Toaster position="top-right" />
+          <Toaster position="bottom-right" richColors closeButton />
         </ThemeProvider>
       </body>
     </html>

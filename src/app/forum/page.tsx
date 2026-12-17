@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { motion } from 'framer-motion';
 import {
   Bookmark,
   Clock,
@@ -12,14 +13,20 @@ import {
   Heart,
   Image as ImageIcon,
   Layers,
+  Link2,
   Lock,
   MessageSquare,
   MessagesSquare,
+  MoreHorizontal,
   Paperclip,
   Pin,
+  PinOff,
   Plus,
   Search,
   Share2,
+  SlidersHorizontal,
+  Trash2,
+  Unlock,
   UserRound,
   X,
 } from 'lucide-react';
@@ -42,6 +49,25 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ImageLightbox } from '@/components/forum/ImageLightbox';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
+import {
+  formatFullDateTime,
   formatRelativeTime,
   slugifyForumName,
   type Forum,
@@ -57,7 +83,7 @@ function ForumSkeletonList() {
       {[1, 2, 3, 4].map((i) => (
         <div
           key={i}
-          className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-4 sm:p-5 space-y-3.5"
+          className="rounded-2xl border border-black/5 dark:border-white/8 bg-card p-4 sm:p-5 space-y-3.5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -91,11 +117,13 @@ function ForumPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = useMemo(() => createClient(), []);
+  const isMobile = useIsMobile(768);
 
   const initialForumParam = searchParams.get('forum') || 'all';
   const initialPillParam: SmartPill = searchParams.get('tab') === 'saved' ? 'saved' : 'all';
 
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [forums, setForums] = useState<Forum[]>([]);
   const [threads, setThreads] = useState<ForumThread[]>([]);
   const [loading, setLoading] = useState(true);
@@ -103,10 +131,15 @@ function ForumPageContent() {
   const [activePill, setActivePill] = useState<SmartPill>(initialPillParam);
   const [selectedForumId, setSelectedForumId] = useState<string>(initialForumParam);
   const [searchQuery, setSearchQuery] = useState('');
-  const [poppingAction, setPoppingAction] = useState<string | null>(null);
+  const [bounceKey, setBounceKey] = useState<string | null>(null);
 
-  // Yeni Forum Oluştur Modal state
+  // Modallar & Vaul Çekmeceler
   const [createForumOpen, setCreateForumOpen] = useState(false);
+  const [mobileFilterDrawerOpen, setMobileFilterDrawerOpen] = useState(false);
+  const [mobileActionThread, setMobileActionThread] = useState<ForumThread | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
+
+  // Yeni Forum formu
   const [newForumName, setNewForumName] = useState('');
   const [newForumDesc, setNewForumDesc] = useState('');
   const [creatingForum, setCreatingForum] = useState(false);
@@ -123,11 +156,12 @@ function ForumPageContent() {
     }
   }, [searchParams]);
 
-  const triggerPop = (key: string) => {
-    setPoppingAction(key);
+  const triggerBounce = (key: string) => {
+    triggerHaptic(10);
+    setBounceKey(key);
     window.setTimeout(() => {
-      setPoppingAction((current) => (current === key ? null : current));
-    }, 320);
+      setBounceKey((current) => (current === key ? null : current));
+    }, 340);
   };
 
   const fetchForumData = useCallback(async () => {
@@ -139,27 +173,29 @@ function ForumPageContent() {
       const userId = session?.user?.id ?? null;
       setCurrentUserId(userId);
 
-      const [forumsRes, threadsRes, likesRes, repliesRes, bookmarksRes] = await Promise.all([
-        supabase.from('forums').select('*').order('created_at', { ascending: true }),
-        supabase
-          .from('forum_threads')
-          .select('*')
-          .order('is_pinned', { ascending: false })
-          .order('created_at', { ascending: false })
-          .limit(100),
-        supabase.from('forum_likes').select('thread_id, user_id'),
-        supabase.from('forum_replies').select('id, thread_id'),
-        userId
-          ? supabase.from('forum_bookmarks').select('thread_id').eq('user_id', userId)
-          : Promise.resolve({ data: [] as { thread_id: string }[], error: null }),
-      ]);
+      const [forumsRes, threadsRes, likesRes, repliesRes, bookmarksRes, myProfileRes] =
+        await Promise.all([
+          supabase.from('forums').select('*').order('created_at', { ascending: true }),
+          supabase
+            .from('forum_threads')
+            .select('*')
+            .order('is_pinned', { ascending: false })
+            .order('created_at', { ascending: false })
+            .limit(100),
+          supabase.from('forum_likes').select('thread_id, user_id'),
+          supabase.from('forum_replies').select('id, thread_id'),
+          userId
+            ? supabase.from('forum_bookmarks').select('thread_id').eq('user_id', userId)
+            : Promise.resolve({ data: [] as { thread_id: string }[], error: null }),
+          userId
+            ? supabase.from('profiles').select('platform_role').eq('id', userId).maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+        ]);
 
-      if (forumsRes.error) {
-        console.error('Forums fetch error:', forumsRes.error);
-      }
-      if (threadsRes.error) {
-        console.error('Threads fetch error:', threadsRes.error);
-      }
+      setIsAdmin(myProfileRes.data?.platform_role === 'admin');
+
+      if (forumsRes.error) console.error('Forums fetch error:', forumsRes.error);
+      if (threadsRes.error) console.error('Threads fetch error:', threadsRes.error);
 
       const fetchedForums: Forum[] = (forumsRes.data || []) as Forum[];
       const rawThreads = (threadsRes.data || []) as ForumThread[];
@@ -188,17 +224,13 @@ function ForumPageContent() {
       }
 
       const forumMap = new Map<string, Forum>();
-      for (const f of fetchedForums) {
-        forumMap.set(f.id, f);
-      }
+      for (const f of fetchedForums) forumMap.set(f.id, f);
 
       const likeCountMap = new Map<string, number>();
       const likedByMe = new Set<string>();
       for (const l of likesData) {
         likeCountMap.set(l.thread_id, (likeCountMap.get(l.thread_id) || 0) + 1);
-        if (userId && l.user_id === userId) {
-          likedByMe.add(l.thread_id);
-        }
+        if (userId && l.user_id === userId) likedByMe.add(l.thread_id);
       }
 
       const replyCountMap = new Map<string, number>();
@@ -304,6 +336,7 @@ function ForumPageContent() {
       router.push('/login');
       return;
     }
+    triggerHaptic(6);
     setActivePill(pill);
     if (pill === 'saved') {
       setSelectedForumId('all');
@@ -382,6 +415,7 @@ function ForumPageContent() {
       setNewForumDesc('');
       setCreateForumOpen(false);
       toast.success(`"${created.name}" forumu oluşturuldu`);
+      void fireSubtleConfetti();
     } catch {
       toast.error('Forum oluşturulurken beklenmeyen bir hata oluştu.');
     } finally {
@@ -400,7 +434,7 @@ function ForumPageContent() {
     }
 
     const wasLiked = Boolean(thread.is_liked);
-    triggerPop(`like-${thread.id}`);
+    triggerBounce(`like-${thread.id}`);
 
     setThreads((prev) =>
       prev.map((t) =>
@@ -455,7 +489,7 @@ function ForumPageContent() {
     }
 
     const wasBookmarked = Boolean(thread.is_bookmarked);
-    triggerPop(`bookmark-${thread.id}`);
+    triggerBounce(`bookmark-${thread.id}`);
 
     setThreads((prev) =>
       prev.map((t) => (t.id === thread.id ? { ...t, is_bookmarked: !wasBookmarked } : t))
@@ -480,17 +514,83 @@ function ForumPageContent() {
     }
   };
 
-  const handleShareThread = async (threadId: string, e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const url = `${window.location.origin}/forum/${threadId}`;
+  const handleCopyLink = async (thread: ForumThread) => {
+    const url = `${window.location.origin}/forum/${thread.id}`;
     try {
       await navigator.clipboard.writeText(url);
-      triggerPop(`share-${threadId}`);
+      triggerHaptic(8);
       toast.success('Bağlantı kopyalandı');
     } catch {
       toast.error('Bağlantı kopyalanamadı.');
     }
+  };
+
+  const handleNativeShare = async (thread: ForumThread) => {
+    const url = `${window.location.origin}/forum/${thread.id}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: thread.title, url });
+        return;
+      } catch {
+        // Kullanıcı paylaşım penceresini kapattıysa sessizce çık
+        return;
+      }
+    }
+    await handleCopyLink(thread);
+  };
+
+  // Admin kart moderasyonu
+  const handleAdminTogglePin = async (thread: ForumThread) => {
+    if (!isAdmin) return;
+    const nextPinned = !thread.is_pinned;
+    setThreads((prev) =>
+      prev.map((t) => (t.id === thread.id ? { ...t, is_pinned: nextPinned } : t))
+    );
+    const { error } = await supabase
+      .from('forum_threads')
+      .update({ is_pinned: nextPinned })
+      .eq('id', thread.id);
+    if (error) {
+      setThreads((prev) =>
+        prev.map((t) => (t.id === thread.id ? { ...t, is_pinned: !nextPinned } : t))
+      );
+      toast.error('Sabitleme güncellenemedi: ' + error.message);
+      return;
+    }
+    toast.success(nextPinned ? 'Konu sabitlendi' : 'Sabitleme kaldırıldı');
+  };
+
+  const handleAdminToggleLock = async (thread: ForumThread) => {
+    if (!isAdmin) return;
+    const nextLocked = !thread.is_locked;
+    setThreads((prev) =>
+      prev.map((t) => (t.id === thread.id ? { ...t, is_locked: nextLocked } : t))
+    );
+    const { error } = await supabase
+      .from('forum_threads')
+      .update({ is_locked: nextLocked })
+      .eq('id', thread.id);
+    if (error) {
+      setThreads((prev) =>
+        prev.map((t) => (t.id === thread.id ? { ...t, is_locked: !nextLocked } : t))
+      );
+      toast.error('Kilit durumu güncellenemedi: ' + error.message);
+      return;
+    }
+    toast.success(nextLocked ? 'Konu kilitlendi' : 'Konunun kilidi açıldı');
+  };
+
+  const handleAdminDeleteThread = async (thread: ForumThread) => {
+    if (!isAdmin) return;
+    const previous = threads;
+    setThreads((prev) => prev.filter((t) => t.id !== thread.id));
+    const { error } = await supabase.from('forum_threads').delete().eq('id', thread.id);
+    if (error) {
+      setThreads(previous);
+      toast.error('Konu silinemedi: ' + error.message);
+      return;
+    }
+    toast.success('Konu silindi');
   };
 
   const smartPills: { id: SmartPill; label: string; icon: typeof Layers; badge?: number }[] = [
@@ -504,6 +604,71 @@ function ForumPageContent() {
       badge: currentUserId ? savedCount : undefined,
     },
   ];
+
+  const createForumFormContent = (
+    <form onSubmit={handleCreateForum} className="space-y-4">
+      <div className="space-y-2">
+        <Label htmlFor="forum-name">Forum Adı</Label>
+        <Input
+          id="forum-name"
+          value={newForumName}
+          onChange={(e) => setNewForumName(e.target.value)}
+          placeholder="Örn. Bilgisayar Mühendisliği, Yurt Hayatı, Staj & Kariyer"
+          maxLength={80}
+          className="rounded-xl text-base sm:text-sm"
+          required
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="forum-description">Açıklama (İsteğe bağlı)</Label>
+        <Textarea
+          id="forum-description"
+          value={newForumDesc}
+          onChange={(e) => setNewForumDesc(e.target.value)}
+          placeholder="Bu forumda hangi konuların konuşulacağını kısaca özetleyin..."
+          rows={3}
+          maxLength={300}
+          className="rounded-xl text-base sm:text-sm"
+        />
+      </div>
+
+      {isMobile ? (
+        <DrawerFooter className="px-0">
+          <Button
+            type="submit"
+            disabled={creatingForum || newForumName.trim().length < 2}
+            className="w-full min-h-11"
+          >
+            {creatingForum ? 'Oluşturuluyor...' : 'Forum Oluştur'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setCreateForumOpen(false)}
+            disabled={creatingForum}
+            className="w-full min-h-11"
+          >
+            Vazgeç
+          </Button>
+        </DrawerFooter>
+      ) : (
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setCreateForumOpen(false)}
+            disabled={creatingForum}
+          >
+            Vazgeç
+          </Button>
+          <Button type="submit" disabled={creatingForum || newForumName.trim().length < 2}>
+            {creatingForum ? 'Oluşturuluyor...' : 'Forum Oluştur'}
+          </Button>
+        </DialogFooter>
+      )}
+    </form>
+  );
 
   return (
     <div className="container mx-auto max-w-6xl px-4 py-6 sm:py-8">
@@ -541,8 +706,8 @@ function ForumPageContent() {
         </div>
       </div>
 
-      {/* Yatay Kaydırılabilir Akıllı Filtre Hapları (Tümü, Popüler, Yeni, Kaydedilenler) */}
-      <div className="mb-5 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      {/* Framer Motion Kayan Aktif Filtre Hapları (Tümü, Popüler, Yeni, Kaydedilenler) */}
+      <div className="mb-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar rounded-2xl border border-black/5 dark:border-white/8 bg-muted/45 p-1.5">
         {smartPills.map((pill) => {
           const Icon = pill.icon;
           const isActive = activePill === pill.id;
@@ -551,20 +716,25 @@ function ForumPageContent() {
               key={pill.id}
               type="button"
               onClick={() => handleSelectPill(pill.id)}
-              className={`inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-medium transition-all duration-150 ease-out active:scale-[0.97] ${
-                isActive
-                  ? 'border-transparent bg-primary text-primary-foreground shadow-[0_2px_10px_-2px_color-mix(in_oklch,var(--primary)_45%,transparent)]'
-                  : 'border-black/5 dark:border-white/10 bg-card text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+              className={`relative inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-2 rounded-xl px-3.5 text-sm font-medium transition-colors duration-150 active:scale-[0.98] ${
+                isActive ? 'text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
               }`}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{pill.label}</span>
+              {isActive && (
+                <motion.span
+                  layoutId="forum-active-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-primary shadow-[0_2px_10px_-2px_color-mix(in_oklch,var(--primary)_48%,transparent),inset_0_1px_0_rgba(255,255,255,0.16)]"
+                />
+              )}
+              <Icon className="relative z-10 h-4 w-4 shrink-0" />
+              <span className="relative z-10">{pill.label}</span>
               {typeof pill.badge === 'number' && (
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                  className={`relative z-10 rounded-full px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
                     isActive
                       ? 'bg-primary-foreground/20 text-primary-foreground'
-                      : 'bg-muted text-muted-foreground'
+                      : 'bg-background/80 text-muted-foreground'
                   }`}
                 >
                   {pill.badge}
@@ -575,9 +745,42 @@ function ForumPageContent() {
         })}
       </div>
 
-      {/* Mobil Forum Seçici Şeridi */}
+      {/* Mobil Vaul Filtre Çekmecesi Tetikleyicisi */}
+      <div className="mb-4 flex items-center justify-between gap-2 md:hidden">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setMobileFilterDrawerOpen(true)}
+          className="min-h-10 flex-1 justify-between rounded-xl px-3.5"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <SlidersHorizontal className="h-4 w-4 text-primary shrink-0" />
+            <span className="truncate">
+              {activeForum ? activeForum.name : 'Tüm Konuşma Alanları'}
+            </span>
+          </span>
+          <Badge variant="secondary" className="rounded-full tabular-nums">
+            {forums.length}
+          </Badge>
+        </Button>
+
+        {selectedForumId !== 'all' && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setSelectedForumId('all')}
+            className="min-h-10 shrink-0"
+          >
+            Sıfırla
+          </Button>
+        )}
+      </div>
+
+      {/* Tablet Yatay Forum Seçici (md - lg arası) */}
       {forums.length > 0 && (
-        <div className="mb-5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:hidden">
+        <div className="mb-5 hidden items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 md:flex lg:hidden">
           <button
             type="button"
             onClick={() => setSelectedForumId('all')}
@@ -616,7 +819,7 @@ function ForumPageContent() {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Sol Kenar Çubuğu (Instagram Ayarlar Tarzı Gruplanmış Kartlar) */}
+        {/* Sol Kenar Çubuğu (Masaüstü: Instagram Ayarlar Tarzı Gruplanmış Kart) */}
         <aside className="hidden lg:col-span-4 lg:block xl:col-span-3">
           <div className="sticky top-20 space-y-5">
             <div className="space-y-2">
@@ -635,7 +838,7 @@ function ForumPageContent() {
               </div>
 
               {loading ? (
-                <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-3 space-y-2.5">
+                <div className="rounded-2xl border border-black/5 dark:border-white/8 bg-card p-3 space-y-2.5">
                   {[1, 2, 3, 4].map((i) => (
                     <div key={i} className="flex items-center gap-3">
                       <div className="h-9 w-9 animate-pulse rounded-xl bg-muted" />
@@ -866,178 +1069,287 @@ function ForumPageContent() {
                   : thread.author?.name || 'Unirny Üyesi';
 
                 return (
-                  <Link
+                  <Card
                     key={thread.id}
-                    href={`/forum/${thread.id}`}
-                    className="block group"
+                    className="group transition-all duration-150 hover:border-primary/25 hover:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.08)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_4px_18px_-6px_rgba(0,0,0,0.5)]"
                   >
-                    <Card className="transition-all duration-150 hover:border-primary/25 hover:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.08)] dark:hover:shadow-[0_4px_16px_-6px_rgba(0,0,0,0.45)] active:scale-[0.995]">
-                      <CardContent className="p-4 sm:p-5">
-                        {/* Üst Rozetler & Yazar */}
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            {thread.is_anonymous ? (
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
-                                <UserRound className="h-4 w-4" />
-                              </div>
-                            ) : (
-                              <Avatar className="h-8 w-8 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
-                                <AvatarImage
-                                  src={
-                                    thread.author?.avatar_url ||
-                                    `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}`
-                                  }
-                                  alt={authorName}
-                                />
-                                <AvatarFallback>{authorName.charAt(0).toUpperCase()}</AvatarFallback>
-                              </Avatar>
-                            )}
-
-                            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                              <span className="font-semibold tracking-tight text-foreground truncate">
-                                {authorName}
-                              </span>
-                              {!thread.is_anonymous && thread.author?.university && (
-                                <span className="hidden text-muted-foreground sm:inline truncate max-w-[180px]">
-                                  · {thread.author.university}
-                                </span>
-                              )}
-                              <span className="text-muted-foreground tabular-nums">
-                                · {formatRelativeTime(thread.created_at)}
-                              </span>
+                    <CardContent className="p-4 sm:p-5">
+                      {/* Üst Satır: Yazar + Rozetler + Üç Nokta (...) Menüsü */}
+                      <div className="mb-3 flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          {thread.is_anonymous ? (
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                              <UserRound className="h-4 w-4" />
                             </div>
-                          </div>
+                          ) : (
+                            <Avatar className="h-8 w-8 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
+                              <AvatarImage
+                                src={
+                                  thread.author?.avatar_url ||
+                                  `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}`
+                                }
+                                alt={authorName}
+                              />
+                              <AvatarFallback>{authorName.charAt(0).toUpperCase()}</AvatarFallback>
+                            </Avatar>
+                          )}
 
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {thread.is_pinned && (
-                              <Badge
-                                variant="secondary"
-                                className="gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400"
-                              >
-                                <Pin className="h-3 w-3" />
-                                Sabit
-                              </Badge>
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                            <span className="font-semibold tracking-tight text-foreground truncate">
+                              {authorName}
+                            </span>
+                            {!thread.is_anonymous && thread.author?.university && (
+                              <span className="hidden text-muted-foreground sm:inline truncate max-w-[180px]">
+                                · {thread.author.university}
+                              </span>
                             )}
-                            {thread.is_locked && (
-                              <Badge variant="outline" className="gap-1 rounded-full text-muted-foreground">
-                                <Lock className="h-3 w-3" />
-                                Kilitli
-                              </Badge>
-                            )}
-                            {thread.forum && (
-                              <Badge
-                                variant="outline"
-                                className="max-w-[160px] truncate rounded-full border-black/8 dark:border-white/10"
-                              >
-                                {thread.forum.name}
-                              </Badge>
-                            )}
+                            <time
+                              dateTime={thread.created_at}
+                              title={formatFullDateTime(thread.created_at)}
+                              className="text-muted-foreground tabular-nums"
+                            >
+                              · {formatRelativeTime(thread.created_at)}
+                            </time>
                           </div>
                         </div>
 
-                        {/* Başlık & Özet */}
-                        <div className="flex items-start justify-between gap-4">
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <h3 className="text-base font-semibold leading-snug tracking-tight text-foreground group-hover:text-primary transition-colors break-words sm:text-[17px]">
-                              {thread.title}
-                            </h3>
-                            <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap break-words">
-                              {thread.content}
-                            </p>
-                          </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {thread.is_pinned && (
+                            <Badge
+                              variant="secondary"
+                              className="gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                            >
+                              <Pin className="h-3 w-3" />
+                              <span className="hidden sm:inline">Sabit</span>
+                            </Badge>
+                          )}
+                          {thread.is_locked && (
+                            <Badge variant="outline" className="gap-1 rounded-full text-muted-foreground">
+                              <Lock className="h-3 w-3" />
+                              <span className="hidden sm:inline">Kilitli</span>
+                            </Badge>
+                          )}
+                          {thread.forum && (
+                            <Badge
+                              variant="outline"
+                              className="hidden max-w-[150px] truncate rounded-full border-black/8 dark:border-white/10 sm:inline-flex"
+                            >
+                              {thread.forum.name}
+                            </Badge>
+                          )}
+
+                          {/* Üç Nokta (...) Aksiyon Menüsü: Mobilde Vaul Drawer, Masaüstünde Dropdown */}
+                          {isMobile ? (
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              onClick={() => setMobileActionThread(thread)}
+                              aria-label="Konu seçenekleri"
+                              className="text-muted-foreground"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          ) : (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger
+                                render={
+                                  <Button
+                                    type="button"
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    aria-label="Konu seçenekleri"
+                                    className="text-muted-foreground hover:text-foreground"
+                                  />
+                                }
+                              >
+                                <MoreHorizontal className="h-4 w-4" />
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-48 rounded-xl p-1.5">
+                                <DropdownMenuItem
+                                  onClick={() => void handleCopyLink(thread)}
+                                  className="cursor-pointer rounded-lg py-2"
+                                >
+                                  <Link2 className="h-4 w-4" />
+                                  Bağlantıyı Kopyala
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  onClick={() => void handleNativeShare(thread)}
+                                  className="cursor-pointer rounded-lg py-2"
+                                >
+                                  <Share2 className="h-4 w-4" />
+                                  Paylaş
+                                </DropdownMenuItem>
+                                {isAdmin && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      onClick={() => void handleAdminTogglePin(thread)}
+                                      className="cursor-pointer rounded-lg py-2"
+                                    >
+                                      {thread.is_pinned ? (
+                                        <>
+                                          <PinOff className="h-4 w-4" />
+                                          Sabitlemeyi Kaldır
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Pin className="h-4 w-4" />
+                                          Sabitle
+                                        </>
+                                      )}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() => void handleAdminToggleLock(thread)}
+                                      className="cursor-pointer rounded-lg py-2"
+                                    >
+                                      {thread.is_locked ? (
+                                        <>
+                                          <Unlock className="h-4 w-4" />
+                                          Kilidi Aç
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Lock className="h-4 w-4" />
+                                          Kilitle
+                                        </>
+                                      )}
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      variant="destructive"
+                                      onClick={() => void handleAdminDeleteThread(thread)}
+                                      className="cursor-pointer rounded-lg py-2"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                      Konuyu Sil
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Tıklanabilir İçerik + Lightbox Görsel Küçük Resmi */}
+                      <div className="flex items-start justify-between gap-4">
+                        <Link
+                          href={`/forum/${thread.id}`}
+                          className="min-w-0 flex-1 space-y-1.5"
+                        >
+                          <h3 className="text-base font-semibold leading-snug tracking-tight text-foreground group-hover:text-primary transition-colors break-words sm:text-[17px]">
+                            {thread.title}
+                          </h3>
+                          <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap break-words">
+                            {thread.content}
+                          </p>
+                        </Link>
+
+                        {thread.image_url && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightboxImage({ src: thread.image_url!, alt: thread.title })
+                            }
+                            aria-label="Görseli büyüt"
+                            className="hidden h-20 w-24 shrink-0 cursor-zoom-in overflow-hidden rounded-xl border border-black/5 dark:border-white/10 bg-muted/30 sm:block"
+                          >
+                            <img
+                              src={thread.image_url}
+                              alt={thread.title}
+                              className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                              loading="lazy"
+                            />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Alt Sade Aksiyon Çubuğu (Optimistic + Framer Motion + Haptic) */}
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-black/5 dark:border-white/5 pt-3 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-1 sm:gap-1.5">
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleLike(thread, e)}
+                            className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1 transition-all duration-150 hover:bg-muted active:scale-95 ${
+                              thread.is_liked
+                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 font-semibold'
+                                : ''
+                            }`}
+                          >
+                            <motion.span
+                              animate={
+                                bounceKey === `like-${thread.id}`
+                                  ? { scale: [1, 1.38, 0.9, 1] }
+                                  : { scale: 1 }
+                              }
+                              transition={{ duration: 0.3, ease: 'easeOut' }}
+                              className="inline-flex"
+                            >
+                              <Heart
+                                className={`h-4 w-4 ${thread.is_liked ? 'fill-current' : ''}`}
+                              />
+                            </motion.span>
+                            <span className="tabular-nums">{thread.likes_count || 0}</span>
+                          </button>
+
+                          <Link
+                            href={`/forum/${thread.id}`}
+                            className="inline-flex min-h-8 items-center gap-1.5 rounded-xl px-2.5 py-1 transition-colors hover:bg-muted hover:text-foreground"
+                          >
+                            <MessageSquare className="h-4 w-4" />
+                            <span className="tabular-nums">{thread.replies_count || 0}</span>
+                            <span className="hidden sm:inline">yanıt</span>
+                          </Link>
 
                           {thread.image_url && (
-                            <div className="hidden h-20 w-24 shrink-0 overflow-hidden rounded-xl border border-black/5 dark:border-white/10 bg-muted/30 sm:block">
-                              <img
-                                src={thread.image_url}
-                                alt=""
-                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                                loading="lazy"
-                              />
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxImage({ src: thread.image_url!, alt: thread.title })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-[11px] sm:hidden"
+                            >
+                              <ImageIcon className="h-3.5 w-3.5" />
+                              Görsel
+                            </button>
+                          )}
+
+                          {thread.file_url && (
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-[11px]">
+                              <Paperclip className="h-3.5 w-3.5" />
+                              Dosya Eki
+                            </span>
                           )}
                         </div>
 
-                        {/* Alt Aksiyon Çubuğu (Optimistic + Tactile Pop + tabular-nums) */}
-                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-black/5 dark:border-white/5 pt-3 text-xs text-muted-foreground">
-                          <div className="flex items-center gap-1 sm:gap-1.5">
-                            <button
-                              type="button"
-                              onClick={(e) => handleToggleLike(thread, e)}
-                              className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1 transition-all duration-150 hover:bg-muted active:scale-95 ${
-                                thread.is_liked
-                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 font-semibold'
-                                  : ''
-                              }`}
-                            >
-                              <Heart
-                                className={`h-4 w-4 ${thread.is_liked ? 'fill-current' : ''} ${
-                                  poppingAction === `like-${thread.id}` ? 'animate-tactile-pop' : ''
-                                }`}
-                              />
-                              <span className="tabular-nums">{thread.likes_count || 0}</span>
-                            </button>
-
-                            <span className="inline-flex min-h-8 items-center gap-1.5 rounded-xl px-2.5 py-1">
-                              <MessageSquare className="h-4 w-4" />
-                              <span className="tabular-nums">{thread.replies_count || 0}</span>
-                              <span className="hidden sm:inline">yanıt</span>
-                            </span>
-
-                            {thread.image_url && (
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-[11px] sm:hidden">
-                                <ImageIcon className="h-3.5 w-3.5" />
-                                Görsel
-                              </span>
-                            )}
-
-                            {thread.file_url && (
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-[11px]">
-                                <Paperclip className="h-3.5 w-3.5" />
-                                Dosya Eki
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={(e) => handleShareThread(thread.id, e)}
-                              className="inline-flex min-h-8 cursor-pointer items-center justify-center rounded-xl px-2 py-1 transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-95"
-                              aria-label="Bağlantıyı kopyala"
-                              title="Bağlantıyı kopyala"
-                            >
-                              <Share2
-                                className={`h-4 w-4 ${
-                                  poppingAction === `share-${thread.id}` ? 'animate-tactile-pop' : ''
-                                }`}
-                              />
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={(e) => handleToggleBookmark(thread, e)}
-                              className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1 transition-all duration-150 hover:bg-muted active:scale-95 ${
-                                thread.is_bookmarked
-                                  ? 'bg-primary/10 text-primary font-semibold'
-                                  : ''
-                              }`}
-                              aria-label={thread.is_bookmarked ? 'Kaydı kaldır' : 'Kaydet'}
-                            >
-                              <Bookmark
-                                className={`h-4 w-4 ${thread.is_bookmarked ? 'fill-current' : ''} ${
-                                  poppingAction === `bookmark-${thread.id}`
-                                    ? 'animate-tactile-pop'
-                                    : ''
-                                }`}
-                              />
-                              <span>{thread.is_bookmarked ? 'Kaydedildi' : 'Kaydet'}</span>
-                            </button>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </Link>
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleBookmark(thread, e)}
+                          className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 py-1 transition-all duration-150 hover:bg-muted active:scale-95 ${
+                            thread.is_bookmarked
+                              ? 'bg-primary/10 text-primary font-semibold'
+                              : ''
+                          }`}
+                          aria-label={thread.is_bookmarked ? 'Kaydı kaldır' : 'Kaydet'}
+                        >
+                          <motion.span
+                            animate={
+                              bounceKey === `bookmark-${thread.id}`
+                                ? { scale: [1, 1.35, 0.9, 1] }
+                                : { scale: 1 }
+                            }
+                            transition={{ duration: 0.3, ease: 'easeOut' }}
+                            className="inline-flex"
+                          >
+                            <Bookmark
+                              className={`h-4 w-4 ${thread.is_bookmarked ? 'fill-current' : ''}`}
+                            />
+                          </motion.span>
+                          <span>{thread.is_bookmarked ? 'Kaydedildi' : 'Kaydet'}</span>
+                        </button>
+                      </div>
+                    </CardContent>
+                  </Card>
                 );
               })}
             </div>
@@ -1045,59 +1357,197 @@ function ForumPageContent() {
         </main>
       </div>
 
-      {/* Yeni Forum Oluştur Modalı */}
-      <Dialog open={createForumOpen} onOpenChange={setCreateForumOpen}>
-        <DialogContent className="rounded-2xl border-black/5 dark:border-white/10">
-          <DialogHeader>
-            <DialogTitle className="tracking-tight">Yeni Forum Oluştur</DialogTitle>
-            <DialogDescription>
-              Kampüsteki ortak ilgi alanları veya dersler için yeni bir konuşma alanı açın.
-            </DialogDescription>
-          </DialogHeader>
+      {/* Yeni Forum Oluştur: Mobilde Vaul Drawer, Masaüstünde Dialog */}
+      {isMobile ? (
+        <Drawer open={createForumOpen} onOpenChange={setCreateForumOpen}>
+          <DrawerContent>
+            <DrawerHeader>
+              <DrawerTitle>Yeni Forum Oluştur</DrawerTitle>
+              <DrawerDescription>
+                Kampüsteki ortak ilgi alanları veya dersler için yeni bir konuşma alanı açın.
+              </DrawerDescription>
+            </DrawerHeader>
+            {createForumFormContent}
+          </DrawerContent>
+        </Drawer>
+      ) : (
+        <Dialog open={createForumOpen} onOpenChange={setCreateForumOpen}>
+          <DialogContent className="rounded-2xl border-black/5 dark:border-white/10">
+            <DialogHeader>
+              <DialogTitle className="tracking-tight">Yeni Forum Oluştur</DialogTitle>
+              <DialogDescription>
+                Kampüsteki ortak ilgi alanları veya dersler için yeni bir konuşma alanı açın.
+              </DialogDescription>
+            </DialogHeader>
+            {createForumFormContent}
+          </DialogContent>
+        </Dialog>
+      )}
 
-          <form onSubmit={handleCreateForum} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="forum-name">Forum Adı</Label>
-              <Input
-                id="forum-name"
-                value={newForumName}
-                onChange={(e) => setNewForumName(e.target.value)}
-                placeholder="Örn. Bilgisayar Mühendisliği, Yurt Hayatı, Staj & Kariyer"
-                maxLength={80}
-                className="rounded-xl text-base sm:text-sm"
-                required
+      {/* Mobil Vaul Forum Filtre Çekmecesi */}
+      <Drawer open={mobileFilterDrawerOpen} onOpenChange={setMobileFilterDrawerOpen}>
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle>Konuşma Alanları</DrawerTitle>
+            <DrawerDescription>Görmek istediğin forumu seç veya yeni bir alan aç.</DrawerDescription>
+          </DrawerHeader>
+
+          <GroupedCard>
+            <GroupedRow
+              icon={<Layers className="h-4 w-4" />}
+              title="Tüm Forumlar"
+              description="Bütün konuşma alanlarını gör"
+              active={selectedForumId === 'all' && activePill !== 'saved'}
+              onClick={() => {
+                setSelectedForumId('all');
+                if (activePill === 'saved') setActivePill('all');
+                setMobileFilterDrawerOpen(false);
+              }}
+              right={
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                  {threads.length}
+                </span>
+              }
+            />
+            {forums.map((forum) => {
+              const isSelected = selectedForumId === forum.id;
+              return (
+                <GroupedRow
+                  key={forum.id}
+                  icon={<Hash className="h-4 w-4" />}
+                  title={forum.name}
+                  description={forum.description || 'Tartışma ve paylaşımlar'}
+                  active={isSelected}
+                  onClick={() => {
+                    setSelectedForumId(forum.id);
+                    if (activePill === 'saved') setActivePill('all');
+                    setMobileFilterDrawerOpen(false);
+                  }}
+                  right={
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">
+                      {threadCountByForum.get(forum.id) || 0}
+                    </span>
+                  }
+                />
+              );
+            })}
+          </GroupedCard>
+
+          <DrawerFooter className="px-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setMobileFilterDrawerOpen(false);
+                handleOpenCreateForum();
+              }}
+              className="w-full min-h-11 gap-2"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Yeni Forum Oluştur
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+
+      {/* Mobil Vaul Konu Seçenekleri / Paylaşım Çekmecesi */}
+      <Drawer
+        open={Boolean(mobileActionThread)}
+        onOpenChange={(open) => {
+          if (!open) setMobileActionThread(null);
+        }}
+      >
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle className="line-clamp-1">{mobileActionThread?.title || 'Seçenekler'}</DrawerTitle>
+            <DrawerDescription>Paylaşım ve konu işlemleri</DrawerDescription>
+          </DrawerHeader>
+
+          {mobileActionThread && (
+            <GroupedCard>
+              <GroupedRow
+                icon={<Link2 className="h-4 w-4" />}
+                title="Bağlantıyı Kopyala"
+                description="Konu adresini panoya kopyala"
+                showChevron={false}
+                onClick={() => {
+                  const target = mobileActionThread;
+                  setMobileActionThread(null);
+                  void handleCopyLink(target);
+                }}
               />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="forum-description">Açıklama (İsteğe bağlı)</Label>
-              <Textarea
-                id="forum-description"
-                value={newForumDesc}
-                onChange={(e) => setNewForumDesc(e.target.value)}
-                placeholder="Bu forumda hangi konuların konuşulacağını kısaca özetleyin..."
-                rows={3}
-                maxLength={300}
-                className="rounded-xl text-base sm:text-sm"
+              <GroupedRow
+                icon={<Share2 className="h-4 w-4" />}
+                title="Paylaş"
+                description="Konuyu arkadaşlarınla paylaş"
+                showChevron={false}
+                onClick={() => {
+                  const target = mobileActionThread;
+                  setMobileActionThread(null);
+                  void handleNativeShare(target);
+                }}
               />
-            </div>
+              {isAdmin && (
+                <>
+                  <GroupedRow
+                    icon={
+                      mobileActionThread.is_pinned ? (
+                        <PinOff className="h-4 w-4" />
+                      ) : (
+                        <Pin className="h-4 w-4" />
+                      )
+                    }
+                    title={mobileActionThread.is_pinned ? 'Sabitlemeyi Kaldır' : 'Konuyu Sabitle'}
+                    description="Admin moderasyonu"
+                    showChevron={false}
+                    onClick={() => {
+                      const target = mobileActionThread;
+                      setMobileActionThread(null);
+                      void handleAdminTogglePin(target);
+                    }}
+                  />
+                  <GroupedRow
+                    icon={
+                      mobileActionThread.is_locked ? (
+                        <Unlock className="h-4 w-4" />
+                      ) : (
+                        <Lock className="h-4 w-4" />
+                      )
+                    }
+                    title={mobileActionThread.is_locked ? 'Kilidi Aç' : 'Konuyu Kilitle'}
+                    description="Yeni yanıtları aç veya kapat"
+                    showChevron={false}
+                    onClick={() => {
+                      const target = mobileActionThread;
+                      setMobileActionThread(null);
+                      void handleAdminToggleLock(target);
+                    }}
+                  />
+                  <GroupedRow
+                    icon={<Trash2 className="h-4 w-4 text-destructive" />}
+                    iconClassName="bg-destructive/10 text-destructive"
+                    title={<span className="text-destructive">Konuyu Sil</span>}
+                    description="Bu konuyu kalıcı olarak kaldır"
+                    showChevron={false}
+                    onClick={() => {
+                      const target = mobileActionThread;
+                      setMobileActionThread(null);
+                      void handleAdminDeleteThread(target);
+                    }}
+                  />
+                </>
+              )}
+            </GroupedCard>
+          )}
+        </DrawerContent>
+      </Drawer>
 
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateForumOpen(false)}
-                disabled={creatingForum}
-              >
-                Vazgeç
-              </Button>
-              <Button type="submit" disabled={creatingForum || newForumName.trim().length < 2}>
-                {creatingForum ? 'Oluşturuluyor...' : 'Forum Oluştur'}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      {/* Tam Ekran Görsel Lightbox */}
+      <ImageLightbox
+        src={lightboxImage?.src ?? null}
+        alt={lightboxImage?.alt}
+        onClose={() => setLightboxImage(null)}
+      />
     </div>
   );
 }

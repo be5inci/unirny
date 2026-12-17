@@ -3,23 +3,26 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   Bookmark,
   CornerDownRight,
   EyeOff,
   Heart,
+  Link2,
   Loader2,
   Lock,
   MessageSquare,
+  MoreHorizontal,
   Pin,
   PinOff,
   Send,
   Share2,
-  Shield,
   Trash2,
   Unlock,
   UserRound,
+  ZoomIn,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { createClient } from '@/utils/supabase/client';
@@ -29,7 +32,9 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import { GroupedCard, GroupedRow } from '@/components/ui/grouped-list';
 import { FileAttachmentCard } from '@/components/forum/FileAttachmentCard';
+import { ImageLightbox } from '@/components/forum/ImageLightbox';
 import {
   Dialog,
   DialogContent,
@@ -39,7 +44,24 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui/drawer';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { useIsMobile } from '@/hooks/use-is-mobile';
+import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
+import {
   buildReplyTree,
+  formatFullDateTime,
   formatRelativeTime,
   getFileNameFromUrl,
   type Forum,
@@ -52,7 +74,7 @@ function ThreadDetailSkeleton() {
   return (
     <div className="container mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-5">
       <div className="h-5 w-28 animate-pulse rounded-md bg-muted" />
-      <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-6 space-y-5">
+      <div className="rounded-2xl border border-black/5 dark:border-white/8 bg-card p-6 space-y-5">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 animate-pulse rounded-full bg-muted" />
           <div className="space-y-1.5">
@@ -71,7 +93,7 @@ function ThreadDetailSkeleton() {
           <div className="h-10 w-24 animate-pulse rounded-xl bg-muted/70" />
         </div>
       </div>
-      <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-6 space-y-4">
+      <div className="rounded-2xl border border-black/5 dark:border-white/8 bg-card p-6 space-y-4">
         <div className="h-5 w-28 animate-pulse rounded bg-muted" />
         <div className="h-28 w-full animate-pulse rounded-xl bg-muted/50" />
       </div>
@@ -84,6 +106,7 @@ export default function ForumThreadDetailPage() {
   const threadId = typeof params?.id === 'string' ? params.id : '';
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
+  const isMobile = useIsMobile(768);
 
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -94,7 +117,12 @@ export default function ForumThreadDetailPage() {
 
   const [thread, setThread] = useState<ForumThread | null>(null);
   const [replies, setReplies] = useState<ForumReply[]>([]);
-  const [poppingAction, setPoppingAction] = useState<string | null>(null);
+  const [bounceKey, setBounceKey] = useState<string | null>(null);
+
+  // Lightbox & Mobil Vaul Çekmeceler
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [mobileThreadMenuOpen, setMobileThreadMenuOpen] = useState(false);
+  const [mobileReplyMenu, setMobileReplyMenu] = useState<ForumReply | null>(null);
 
   // Ana yanıt formu
   const [replyContent, setReplyContent] = useState('');
@@ -110,14 +138,24 @@ export default function ForumThreadDetailPage() {
   // Admin moderasyon durumu
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletingThread, setDeletingThread] = useState(false);
-  const [togglingPin, setTogglingPin] = useState(false);
-  const [togglingLock, setTogglingLock] = useState(false);
 
-  const triggerPop = (key: string) => {
-    setPoppingAction(key);
+  // İlk konu oluşturma sonrası hafif konfeti kutlaması (?celebrate=1)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('celebrate') === '1') {
+      void fireSubtleConfetti();
+      url.searchParams.delete('celebrate');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  }, []);
+
+  const triggerBounce = (key: string) => {
+    triggerHaptic(10);
+    setBounceKey(key);
     window.setTimeout(() => {
-      setPoppingAction((current) => (current === key ? null : current));
-    }, 320);
+      setBounceKey((current) => (current === key ? null : current));
+    }, 340);
   };
 
   const fetchThreadDetail = useCallback(async () => {
@@ -254,7 +292,7 @@ export default function ForumThreadDetailPage() {
     router.push('/login');
   };
 
-  // Beğen (Optimistic + Micro-interaction)
+  // Beğen (Optimistic + Framer Motion + Haptic)
   const handleToggleLike = async () => {
     if (!thread) return;
     if (!currentUserId) {
@@ -263,7 +301,7 @@ export default function ForumThreadDetailPage() {
     }
 
     const wasLiked = Boolean(thread.is_liked);
-    triggerPop('like');
+    triggerBounce('like');
 
     setThread((prev) =>
       prev
@@ -303,7 +341,7 @@ export default function ForumThreadDetailPage() {
     }
   };
 
-  // Kaydet (Optimistic + Micro-interaction)
+  // Kaydet (Optimistic + Framer Motion + Haptic)
   const handleToggleBookmark = async () => {
     if (!thread) return;
     if (!currentUserId) {
@@ -312,7 +350,7 @@ export default function ForumThreadDetailPage() {
     }
 
     const wasBookmarked = Boolean(thread.is_bookmarked);
-    triggerPop('bookmark');
+    triggerBounce('bookmark');
 
     setThread((prev) => (prev ? { ...prev, is_bookmarked: !wasBookmarked } : prev));
     toast.success(wasBookmarked ? 'Kaydedilenlerden kaldırıldı' : 'Konu kaydedildi');
@@ -333,15 +371,31 @@ export default function ForumThreadDetailPage() {
     }
   };
 
-  // Paylaş (Bağlantı Kopyala)
-  const handleCopyLink = async () => {
+  // Bağlantıyı Kopyala
+  const handleCopyLink = async (hash?: string) => {
+    const base = `${window.location.origin}/forum/${threadId}`;
+    const url = hash ? `${base}#${hash}` : base;
     try {
-      await navigator.clipboard.writeText(window.location.href);
-      triggerPop('share');
+      await navigator.clipboard.writeText(url);
+      triggerHaptic(8);
       toast.success('Bağlantı kopyalandı');
     } catch {
       toast.error('Bağlantı kopyalanamadı.');
     }
+  };
+
+  // Paylaş (Web Share API veya Pano)
+  const handleShareThread = async () => {
+    const url = `${window.location.origin}/forum/${threadId}`;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && thread) {
+      try {
+        await navigator.share({ title: thread.title, url });
+        return;
+      } catch {
+        return;
+      }
+    }
+    await handleCopyLink();
   };
 
   // Ana yanıt gönder
@@ -391,6 +445,7 @@ export default function ForumThreadDetailPage() {
       setReplies((prev) => [...prev, newReply]);
       setReplyContent('');
       setReplyAnonymous(false);
+      triggerHaptic(10);
       toast.success('Yanıtınız eklendi');
     } finally {
       setSubmittingReply(false);
@@ -445,6 +500,7 @@ export default function ForumThreadDetailPage() {
       setReplyingToId(null);
       setNestedContent('');
       setNestedAnonymous(false);
+      triggerHaptic(10);
       toast.success('Yanıtınız eklendi');
     } finally {
       setSubmittingNested(false);
@@ -455,7 +511,6 @@ export default function ForumThreadDetailPage() {
   const handleTogglePin = async () => {
     if (!thread || !isAdmin) return;
     const nextPinned = !thread.is_pinned;
-    setTogglingPin(true);
     setThread((prev) => (prev ? { ...prev, is_pinned: nextPinned } : prev));
 
     const { error } = await supabase
@@ -463,7 +518,6 @@ export default function ForumThreadDetailPage() {
       .update({ is_pinned: nextPinned })
       .eq('id', thread.id);
 
-    setTogglingPin(false);
     if (error) {
       setThread((prev) => (prev ? { ...prev, is_pinned: !nextPinned } : prev));
       toast.error('Sabitleme durumu güncellenemedi: ' + error.message);
@@ -476,7 +530,6 @@ export default function ForumThreadDetailPage() {
   const handleToggleLock = async () => {
     if (!thread || !isAdmin) return;
     const nextLocked = !thread.is_locked;
-    setTogglingLock(true);
     setThread((prev) => (prev ? { ...prev, is_locked: nextLocked } : prev));
 
     const { error } = await supabase
@@ -484,15 +537,12 @@ export default function ForumThreadDetailPage() {
       .update({ is_locked: nextLocked })
       .eq('id', thread.id);
 
-    setTogglingLock(false);
     if (error) {
       setThread((prev) => (prev ? { ...prev, is_locked: !nextLocked } : prev));
       toast.error('Kilit durumu güncellenemedi: ' + error.message);
       return;
     }
-    if (nextLocked) {
-      setReplyingToId(null);
-    }
+    if (nextLocked) setReplyingToId(null);
     toast.success(nextLocked ? 'Konu kilitlendi' : 'Konunun kilidi açıldı');
   };
 
@@ -559,8 +609,8 @@ export default function ForumThreadDetailPage() {
         : '';
 
     return (
-      <div key={reply.id} className={`space-y-3 ${indentClass}`}>
-        <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+      <div key={reply.id} id={`reply-${reply.id}`} className={`space-y-3 ${indentClass}`}>
+        <div className="rounded-2xl border border-black/5 dark:border-white/8 bg-card p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
           <div className="mb-2 flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2.5">
               {reply.is_anonymous ? (
@@ -594,9 +644,13 @@ export default function ForumThreadDetailPage() {
                       {replyAuthorName}
                     </span>
                   )}
-                  <span className="text-xs text-muted-foreground tabular-nums">
+                  <time
+                    dateTime={reply.created_at}
+                    title={formatFullDateTime(reply.created_at)}
+                    className="text-xs text-muted-foreground tabular-nums"
+                  >
                     · {formatRelativeTime(reply.created_at)}
-                  </span>
+                  </time>
                 </div>
                 {!reply.is_anonymous && reply.author?.university && (
                   <p className="text-[11px] text-muted-foreground truncate">
@@ -606,18 +660,56 @@ export default function ForumThreadDetailPage() {
               </div>
             </div>
 
-            {isAdmin && (
+            {/* Yorum Üç Nokta (...) Menüsü */}
+            {isMobile ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                onClick={() => handleDeleteReply(reply.id)}
-                className="shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                title="Yanıtı Sil (Admin)"
-                aria-label="Yanıtı Sil"
+                onClick={() => setMobileReplyMenu(reply)}
+                className="shrink-0 text-muted-foreground"
+                aria-label="Yanıt seçenekleri"
               >
-                <Trash2 className="h-3.5 w-3.5" />
+                <MoreHorizontal className="h-4 w-4" />
               </Button>
+            ) : (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="shrink-0 text-muted-foreground hover:text-foreground"
+                      aria-label="Yanıt seçenekleri"
+                    />
+                  }
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5">
+                  <DropdownMenuItem
+                    onClick={() => void handleCopyLink(`reply-${reply.id}`)}
+                    className="cursor-pointer rounded-lg py-2"
+                  >
+                    <Link2 className="h-4 w-4" />
+                    Bağlantıyı Kopyala
+                  </DropdownMenuItem>
+                  {isAdmin && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => void handleDeleteReply(reply.id)}
+                        className="cursor-pointer rounded-lg py-2"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Yanıtı Sil
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
 
@@ -771,77 +863,11 @@ export default function ForumThreadDetailPage() {
         )}
       </div>
 
-      {/* Admin Moderasyon Çubuğu (Yalnızca platform_role === 'admin') */}
-      {isAdmin && (
-        <Card className="border-red-500/25 bg-red-500/[0.04]">
-          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold tracking-tight text-red-600 dark:text-red-400">
-              <Shield className="h-4 w-4 shrink-0" />
-              Admin Moderasyonu
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleTogglePin}
-                disabled={togglingPin}
-                className="gap-1.5"
-              >
-                {thread.is_pinned ? (
-                  <>
-                    <PinOff className="h-3.5 w-3.5" />
-                    Sabitlemeyi Kaldır
-                  </>
-                ) : (
-                  <>
-                    <Pin className="h-3.5 w-3.5" />
-                    Sabitle
-                  </>
-                )}
-              </Button>
-
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleToggleLock}
-                disabled={togglingLock}
-                className="gap-1.5"
-              >
-                {thread.is_locked ? (
-                  <>
-                    <Unlock className="h-3.5 w-3.5" />
-                    Kilidi Aç
-                  </>
-                ) : (
-                  <>
-                    <Lock className="h-3.5 w-3.5" />
-                    Kilitle
-                  </>
-                )}
-              </Button>
-
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                onClick={() => setDeleteDialogOpen(true)}
-                className="gap-1.5"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Konuyu Sil
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
       {/* Konu Detay Kartı */}
       <Card>
         <CardContent className="p-5 sm:p-6 space-y-5">
-          {/* Yazar & Rozetler */}
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          {/* Yazar, Durum Rozetleri & Üç Nokta (...) Menüsü */}
+          <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
               {thread.is_anonymous ? (
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -879,26 +905,122 @@ export default function ForumThreadDetailPage() {
                   {!thread.is_anonymous && thread.author?.university
                     ? `${thread.author.university} · `
                     : ''}
-                  {formatRelativeTime(thread.created_at)}
+                  <time
+                    dateTime={thread.created_at}
+                    title={formatFullDateTime(thread.created_at)}
+                  >
+                    {formatRelativeTime(thread.created_at)}
+                  </time>
                 </p>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {thread.is_pinned && (
                 <Badge
                   variant="secondary"
                   className="gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400"
                 >
                   <Pin className="h-3 w-3" />
-                  Sabitlendi
+                  <span className="hidden sm:inline">Sabitlendi</span>
                 </Badge>
               )}
               {thread.is_locked && (
                 <Badge variant="outline" className="gap-1 rounded-full text-muted-foreground">
                   <Lock className="h-3 w-3" />
-                  Kilitli
+                  <span className="hidden sm:inline">Kilitli</span>
                 </Badge>
+              )}
+
+              {/* Üç Nokta (...) Menüsü: Paylaş / Bağlantı Kopyala + Admin için Sabitle / Kilitle / Sil */}
+              {isMobile ? (
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={() => setMobileThreadMenuOpen(true)}
+                  aria-label="Konu seçenekleri"
+                  className="text-muted-foreground"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              ) : (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Konu seçenekleri"
+                        className="text-muted-foreground hover:text-foreground"
+                      />
+                    }
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-48 rounded-xl p-1.5">
+                    <DropdownMenuItem
+                      onClick={() => void handleCopyLink()}
+                      className="cursor-pointer rounded-lg py-2"
+                    >
+                      <Link2 className="h-4 w-4" />
+                      Bağlantıyı Kopyala
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => void handleShareThread()}
+                      className="cursor-pointer rounded-lg py-2"
+                    >
+                      <Share2 className="h-4 w-4" />
+                      Paylaş
+                    </DropdownMenuItem>
+                    {isAdmin && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => void handleTogglePin()}
+                          className="cursor-pointer rounded-lg py-2"
+                        >
+                          {thread.is_pinned ? (
+                            <>
+                              <PinOff className="h-4 w-4" />
+                              Sabitlemeyi Kaldır
+                            </>
+                          ) : (
+                            <>
+                              <Pin className="h-4 w-4" />
+                              Sabitle
+                            </>
+                          )}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => void handleToggleLock()}
+                          className="cursor-pointer rounded-lg py-2"
+                        >
+                          {thread.is_locked ? (
+                            <>
+                              <Unlock className="h-4 w-4" />
+                              Kilidi Aç
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-4 w-4" />
+                              Kilitle
+                            </>
+                          )}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onClick={() => setDeleteDialogOpen(true)}
+                          className="cursor-pointer rounded-lg py-2"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          Konuyu Sil
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>
           </div>
@@ -913,23 +1035,24 @@ export default function ForumThreadDetailPage() {
             </div>
           </div>
 
-          {/* Görsel Önizleme */}
+          {/* Görsel Önizleme (Tıklandığında Tam Ekran Lightbox Açar) */}
           {thread.image_url && (
-            <div className="overflow-hidden rounded-2xl border border-black/5 dark:border-white/10 bg-muted/20">
-              <a
-                href={thread.image_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block"
-                title="Görseli yeni sekmede aç"
-              >
-                <img
-                  src={thread.image_url}
-                  alt={thread.title}
-                  className="max-h-[520px] w-full object-contain"
-                />
-              </a>
-            </div>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              className="group relative block w-full cursor-zoom-in overflow-hidden rounded-2xl border border-black/5 dark:border-white/10 bg-muted/20 text-left"
+              aria-label="Görseli tam ekran büyüt"
+            >
+              <img
+                src={thread.image_url}
+                alt={thread.title}
+                className="max-h-[520px] w-full object-contain transition-transform duration-300 group-hover:scale-[1.01]"
+              />
+              <span className="pointer-events-none absolute right-3 bottom-3 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/55 px-2.5 py-1 text-xs font-medium text-white opacity-85 backdrop-blur-sm transition-opacity group-hover:opacity-100">
+                <ZoomIn className="h-3.5 w-3.5" />
+                Büyüt
+              </span>
+            </button>
           )}
 
           {/* Şık Dosya Eki Kartı */}
@@ -940,7 +1063,7 @@ export default function ForumThreadDetailPage() {
             />
           )}
 
-          {/* Beğen, Kaydet & Paylaş Aksiyon Çubuğu */}
+          {/* Sade Beğen & Kaydet Aksiyon Çubuğu */}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/5 dark:border-white/5 pt-4">
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -954,11 +1077,13 @@ export default function ForumThreadDetailPage() {
                     : ''
                 }`}
               >
-                <Heart
-                  className={`h-4 w-4 ${thread.is_liked ? 'fill-current' : ''} ${
-                    poppingAction === 'like' ? 'animate-tactile-pop' : ''
-                  }`}
-                />
+                <motion.span
+                  animate={bounceKey === 'like' ? { scale: [1, 1.38, 0.9, 1] } : { scale: 1 }}
+                  transition={{ duration: 0.3, ease: 'easeOut' }}
+                  className="inline-flex"
+                >
+                  <Heart className={`h-4 w-4 ${thread.is_liked ? 'fill-current' : ''}`} />
+                </motion.span>
                 <span>Beğen</span>
                 <span className="ml-0.5 rounded-full bg-black/10 px-1.5 py-0.5 text-xs font-semibold tabular-nums dark:bg-white/15">
                   {thread.likes_count || 0}
@@ -972,27 +1097,16 @@ export default function ForumThreadDetailPage() {
                 onClick={handleToggleBookmark}
                 className="min-h-10 gap-1.5"
               >
-                <Bookmark
-                  className={`h-4 w-4 ${thread.is_bookmarked ? 'fill-current text-primary' : ''} ${
-                    poppingAction === 'bookmark' ? 'animate-tactile-pop' : ''
-                  }`}
-                />
+                <motion.span
+                  animate={bounceKey === 'bookmark' ? { scale: [1, 1.35, 0.9, 1] } : { scale: 1 }}
+                  transition={{ duration: 0.3, ease: 'easeOut' }}
+                  className="inline-flex"
+                >
+                  <Bookmark
+                    className={`h-4 w-4 ${thread.is_bookmarked ? 'fill-current text-primary' : ''}`}
+                  />
+                </motion.span>
                 <span>{thread.is_bookmarked ? 'Kaydedildi' : 'Kaydet'}</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleCopyLink}
-                className="min-h-10 gap-1.5"
-              >
-                <Share2
-                  className={`h-4 w-4 ${
-                    poppingAction === 'share' ? 'animate-tactile-pop' : ''
-                  }`}
-                />
-                <span className="hidden sm:inline">Paylaş</span>
               </Button>
             </div>
 
@@ -1012,7 +1126,6 @@ export default function ForumThreadDetailPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Yeni Yanıt Yazma Alanı */}
           {thread.is_locked ? (
             <div className="flex items-center gap-2.5 rounded-2xl border border-black/5 dark:border-white/5 bg-muted/40 p-4 text-sm text-muted-foreground">
               <Lock className="h-4 w-4 shrink-0" />
@@ -1075,7 +1188,6 @@ export default function ForumThreadDetailPage() {
             </form>
           )}
 
-          {/* Yanıt Ağacı */}
           {replyTree.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/10 dark:border-white/10 py-10 px-4 text-center">
               <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
@@ -1095,6 +1207,131 @@ export default function ForumThreadDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* Mobil Vaul Konu Seçenekleri Çekmecesi */}
+      <Drawer open={mobileThreadMenuOpen} onOpenChange={setMobileThreadMenuOpen}>
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle className="line-clamp-1">{thread.title}</DrawerTitle>
+            <DrawerDescription>Paylaşım ve konu seçenekleri</DrawerDescription>
+          </DrawerHeader>
+
+          <GroupedCard>
+            <GroupedRow
+              icon={<Link2 className="h-4 w-4" />}
+              title="Bağlantıyı Kopyala"
+              description="Konu adresini panoya kopyala"
+              showChevron={false}
+              onClick={() => {
+                setMobileThreadMenuOpen(false);
+                void handleCopyLink();
+              }}
+            />
+            <GroupedRow
+              icon={<Share2 className="h-4 w-4" />}
+              title="Paylaş"
+              description="Konuyu arkadaşlarınla paylaş"
+              showChevron={false}
+              onClick={() => {
+                setMobileThreadMenuOpen(false);
+                void handleShareThread();
+              }}
+            />
+            {isAdmin && (
+              <>
+                <GroupedRow
+                  icon={
+                    thread.is_pinned ? (
+                      <PinOff className="h-4 w-4" />
+                    ) : (
+                      <Pin className="h-4 w-4" />
+                    )
+                  }
+                  title={thread.is_pinned ? 'Sabitlemeyi Kaldır' : 'Konuyu Sabitle'}
+                  description="Admin moderasyonu"
+                  showChevron={false}
+                  onClick={() => {
+                    setMobileThreadMenuOpen(false);
+                    void handleTogglePin();
+                  }}
+                />
+                <GroupedRow
+                  icon={
+                    thread.is_locked ? (
+                      <Unlock className="h-4 w-4" />
+                    ) : (
+                      <Lock className="h-4 w-4" />
+                    )
+                  }
+                  title={thread.is_locked ? 'Kilidi Aç' : 'Konuyu Kilitle'}
+                  description="Yeni yanıtları aç veya kapat"
+                  showChevron={false}
+                  onClick={() => {
+                    setMobileThreadMenuOpen(false);
+                    void handleToggleLock();
+                  }}
+                />
+                <GroupedRow
+                  icon={<Trash2 className="h-4 w-4 text-destructive" />}
+                  iconClassName="bg-destructive/10 text-destructive"
+                  title={<span className="text-destructive">Konuyu Sil</span>}
+                  description="Bu konuyu kalıcı olarak sil"
+                  showChevron={false}
+                  onClick={() => {
+                    setMobileThreadMenuOpen(false);
+                    setDeleteDialogOpen(true);
+                  }}
+                />
+              </>
+            )}
+          </GroupedCard>
+        </DrawerContent>
+      </Drawer>
+
+      {/* Mobil Vaul Yanıt Seçenekleri Çekmecesi */}
+      <Drawer
+        open={Boolean(mobileReplyMenu)}
+        onOpenChange={(open) => {
+          if (!open) setMobileReplyMenu(null);
+        }}
+      >
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle>Yanıt Seçenekleri</DrawerTitle>
+            <DrawerDescription>Bu yanıt için işlem seçin</DrawerDescription>
+          </DrawerHeader>
+
+          {mobileReplyMenu && (
+            <GroupedCard>
+              <GroupedRow
+                icon={<Link2 className="h-4 w-4" />}
+                title="Bağlantıyı Kopyala"
+                description="Bu yanıtın doğrudan bağlantısını kopyala"
+                showChevron={false}
+                onClick={() => {
+                  const rid = mobileReplyMenu.id;
+                  setMobileReplyMenu(null);
+                  void handleCopyLink(`reply-${rid}`);
+                }}
+              />
+              {isAdmin && (
+                <GroupedRow
+                  icon={<Trash2 className="h-4 w-4 text-destructive" />}
+                  iconClassName="bg-destructive/10 text-destructive"
+                  title={<span className="text-destructive">Yanıtı Sil</span>}
+                  description="Admin moderasyonu"
+                  showChevron={false}
+                  onClick={() => {
+                    const rid = mobileReplyMenu.id;
+                    setMobileReplyMenu(null);
+                    void handleDeleteReply(rid);
+                  }}
+                />
+              )}
+            </GroupedCard>
+          )}
+        </DrawerContent>
+      </Drawer>
 
       {/* Admin Konu Silme Onay Modalı */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
@@ -1125,6 +1362,13 @@ export default function ForumThreadDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Tam Ekran Görsel Lightbox */}
+      <ImageLightbox
+        src={lightboxOpen ? (thread.image_url ?? null) : null}
+        alt={thread.title}
+        onClose={() => setLightboxOpen(false)}
+      />
     </div>
   );
 }

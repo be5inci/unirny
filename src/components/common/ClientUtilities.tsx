@@ -12,11 +12,17 @@ const CookieBanner = dynamic(
   { ssr: false }
 );
 
+const CommandMenu = dynamic(
+  () => import('@/components/common/CommandMenu').then((mod) => mod.CommandMenu),
+  { ssr: false }
+);
+
 export function ClientUtilities() {
   return (
     <>
       <PosterScanTracker />
       <CookieBanner />
+      <CommandMenu />
     </>
   );
 }

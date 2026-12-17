@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Store } from 'lucide-react';
+import { Search, Store } from 'lucide-react';
+import { openCommandMenu } from '@/components/common/CommandMenu';
 
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -163,7 +164,19 @@ export function Navbar() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={openCommandMenu}
+            aria-label="Hızlı arama aç (Ctrl+K)"
+            className="inline-flex h-9 items-center gap-2 rounded-xl border border-black/8 dark:border-white/10 bg-muted/40 px-2.5 text-xs text-muted-foreground transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-[0.98] cursor-pointer"
+          >
+            <Search className="h-4 w-4 shrink-0" />
+            <span className="hidden xl:inline">Ara...</span>
+            <kbd className="hidden xl:inline-flex items-center rounded-md border border-black/10 dark:border-white/10 bg-background px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+              ⌘K
+            </kbd>
+          </button>
           {authState.userId ? (
             <>
               <NotificationBell userId={authState.userId} />

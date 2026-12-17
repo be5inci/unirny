@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { sanitizeStorageFileName, type Forum } from '@/lib/forum';
+import { fireSubtleConfetti } from '@/lib/confetti';
 
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
 const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
@@ -282,8 +283,21 @@ function NewThreadPageContent() {
         return;
       }
 
-      toast.success('Konunuz başarıyla paylaşıldı');
-      router.push(`/forum/${data.id}`);
+      // Kullanıcının ilk konusu ise hafif konfeti kutlaması başlat
+      const { count: userThreadCount } = await supabase
+        .from('forum_threads')
+        .select('id', { count: 'exact', head: true })
+        .eq('author_id', userId);
+
+      const isFirstThread = (userThreadCount ?? 0) <= 1;
+      if (isFirstThread) {
+        void fireSubtleConfetti();
+      }
+
+      toast.success(
+        isFirstThread ? 'İlk konunuz paylaşıldı! Tebrikler 🎉' : 'Konunuz başarıyla paylaşıldı'
+      );
+      router.push(isFirstThread ? `/forum/${data.id}?celebrate=1` : `/forum/${data.id}`);
       router.refresh();
     } catch (err) {
       const msg =
