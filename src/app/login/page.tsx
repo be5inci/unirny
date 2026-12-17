@@ -13,7 +13,7 @@ export default async function LoginPage(props: { searchParams: Promise<{ message
     <div className="container mx-auto flex min-h-[calc(100vh-4rem)] w-full flex-col items-center justify-center px-4 py-12">
       <Card className="w-full max-w-[400px]">
         <CardHeader className="space-y-1">
-          <CardTitle className="text-2xl text-center">Giriş Yap</CardTitle>
+          <CardTitle className="text-2xl text-center tracking-tight">Giriş Yap</CardTitle>
           <CardDescription className="text-center">
             unirny hesabınıza giriş yapmak için e-posta adresinizi girin.
           </CardDescription>
@@ -22,11 +22,11 @@ export default async function LoginPage(props: { searchParams: Promise<{ message
           <form action={login} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">E-posta</Label>
-              <Input id="email" name="email" type="email" placeholder="m@example.com" className="text-base sm:text-sm" required />
+              <Input id="email" name="email" type="email" placeholder="m@example.com" className="rounded-xl text-base sm:text-sm" required />
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">Şifre</Label>
-              <Input id="password" name="password" type="password" className="text-base sm:text-sm" required />
+              <Input id="password" name="password" type="password" className="rounded-xl text-base sm:text-sm" required />
               <div className="flex justify-end pt-0.5">
                 <Link
                   href="/forgot-password"

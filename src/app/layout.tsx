@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Navbar } from "@/components/common/Navbar";
 import { Footer } from "@/components/common/Footer";
+import { MobileBottomBar } from "@/components/common/MobileBottomBar";
 import { ClientUtilities } from "@/components/common/ClientUtilities";
 import { Toaster } from "@/components/ui/sonner";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -47,9 +48,12 @@ export default function RootLayout({
           <main className="flex-1 w-full min-w-0">
             {children}
           </main>
-          <Footer />
+          <div className="pb-16 lg:pb-0">
+            <Footer />
+          </div>
+          <MobileBottomBar />
           <ClientUtilities />
-          <Toaster />
+          <Toaster position="top-right" />
         </ThemeProvider>
       </body>
     </html>

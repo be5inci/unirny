@@ -20,7 +20,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
+import { GroupedCard } from '@/components/ui/grouped-list';
 import {
   Select,
   SelectContent,
@@ -37,6 +38,28 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function NewThreadSkeleton() {
+  return (
+    <div className="container mx-auto max-w-3xl px-4 py-6 sm:py-8 space-y-5">
+      <div className="h-5 w-28 animate-pulse rounded-md bg-muted" />
+      <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-6 space-y-5">
+        <div className="space-y-2">
+          <div className="h-7 w-44 animate-pulse rounded-lg bg-muted" />
+          <div className="h-4 w-72 animate-pulse rounded bg-muted/70" />
+        </div>
+        <div className="h-10 w-full animate-pulse rounded-xl bg-muted/60" />
+        <div className="h-10 w-full animate-pulse rounded-xl bg-muted/60" />
+        <div className="h-40 w-full animate-pulse rounded-xl bg-muted/50" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="h-24 animate-pulse rounded-2xl bg-muted/50" />
+          <div className="h-24 animate-pulse rounded-2xl bg-muted/50" />
+        </div>
+        <div className="h-16 w-full animate-pulse rounded-2xl bg-muted/50" />
+      </div>
+    </div>
+  );
 }
 
 function NewThreadPageContent() {
@@ -243,7 +266,6 @@ function NewThreadPageContent() {
         .select('id')
         .single();
 
-      // Mevcut veritabanında file_name sütunu yoksa otomatik olarak onsuz tekrar dene
       if (error && error.code === '42703' && (error.message || '').toLowerCase().includes('file_name')) {
         delete payload.file_name;
         const retry = await supabase
@@ -260,11 +282,14 @@ function NewThreadPageContent() {
         return;
       }
 
-      toast.success('Konunuz başarıyla paylaşıldı!');
+      toast.success('Konunuz başarıyla paylaşıldı');
       router.push(`/forum/${data.id}`);
       router.refresh();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Dosya yüklenirken veya konu oluşturulurken hata oluştu.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Dosya yüklenirken veya konu oluşturulurken hata oluştu.';
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -274,12 +299,7 @@ function NewThreadPageContent() {
   const selectedForumName = forums.find((f) => f.id === forumId)?.name;
 
   if (checkingAuth) {
-    return (
-      <div className="container mx-auto flex max-w-3xl flex-col items-center justify-center px-4 py-20 text-sm text-muted-foreground">
-        <Loader2 className="mb-3 h-7 w-7 animate-spin text-primary" />
-        <span>Hazırlanıyor...</span>
-      </div>
-    );
+    return <NewThreadSkeleton />;
   }
 
   return (
@@ -287,7 +307,7 @@ function NewThreadPageContent() {
       <div className="mb-4">
         <Link
           href="/forum"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
           Foruma Dön
@@ -296,7 +316,7 @@ function NewThreadPageContent() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-xl sm:text-2xl">Yeni Konu Aç</CardTitle>
+          <CardTitle className="text-xl tracking-tight sm:text-2xl">Yeni Konu Aç</CardTitle>
           <CardDescription>
             Bir soru sor, deneyim paylaş veya toplulukla tartışmak istediğin konuyu başlat.
           </CardDescription>
@@ -304,8 +324,8 @@ function NewThreadPageContent() {
 
         <CardContent>
           {forums.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-8 text-center">
-              <p className="font-medium">Henüz açılmış bir forum bulunmuyor.</p>
+            <div className="rounded-2xl border border-dashed border-black/10 dark:border-white/10 p-8 text-center">
+              <p className="font-semibold tracking-tight">Henüz açılmış bir forum bulunmuyor.</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Konu paylaşabilmek için önce forum sayfasından yeni bir konuşma alanı oluşturun.
               </p>
@@ -319,7 +339,7 @@ function NewThreadPageContent() {
               <div className="space-y-2">
                 <Label htmlFor="forum-select">Forum</Label>
                 <Select value={forumId} onValueChange={(v) => setForumId(v ?? '')}>
-                  <SelectTrigger id="forum-select" className="w-full">
+                  <SelectTrigger id="forum-select" className="w-full rounded-xl">
                     <SelectValue>{selectedForumName || 'Bir forum seçin...'}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -334,7 +354,12 @@ function NewThreadPageContent() {
 
               {/* Konu Başlığı */}
               <div className="space-y-2">
-                <Label htmlFor="thread-title">Başlık</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="thread-title">Başlık</Label>
+                  <span className="text-[11px] text-muted-foreground tabular-nums">
+                    {title.length}/160
+                  </span>
+                </div>
                 <Input
                   id="thread-title"
                   value={title}
@@ -342,7 +367,7 @@ function NewThreadPageContent() {
                   placeholder="Konunuz için açıklayıcı ve net bir başlık yazın"
                   maxLength={160}
                   disabled={submitting}
-                  className="text-base sm:text-sm"
+                  className="rounded-xl text-base sm:text-sm"
                   required
                 />
               </div>
@@ -357,7 +382,7 @@ function NewThreadPageContent() {
                   placeholder="Detayları, sorularınızı veya fikirlerinizi buraya yazın..."
                   rows={7}
                   disabled={submitting}
-                  className="min-h-[160px] text-base sm:text-sm"
+                  className="min-h-[160px] rounded-xl text-base sm:text-sm"
                   required
                 />
               </div>
@@ -365,13 +390,13 @@ function NewThreadPageContent() {
               {/* Görsel ve Dosya Yükleme */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {/* Görsel Yükleme */}
-                <div className="space-y-2 rounded-xl border bg-muted/20 p-3.5">
+                <div className="space-y-2.5 rounded-2xl border border-black/5 dark:border-white/5 bg-muted/30 p-4">
                   <div className="flex items-center justify-between">
-                    <Label className="flex items-center gap-1.5 text-sm font-medium">
+                    <Label className="flex items-center gap-1.5 text-sm font-medium tracking-tight">
                       <ImagePlus className="h-4 w-4 text-primary" />
-                      Görsel Ekle (İsteğe bağlı)
+                      Görsel Ekle
                     </Label>
-                    <span className="text-[11px] text-muted-foreground">Maks. 10 MB</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">Maks. 10 MB</span>
                   </div>
 
                   <input
@@ -384,7 +409,7 @@ function NewThreadPageContent() {
                   />
 
                   {imagePreviewUrl ? (
-                    <div className="relative overflow-hidden rounded-lg border bg-background">
+                    <div className="relative overflow-hidden rounded-xl border border-black/5 dark:border-white/10 bg-background">
                       <img
                         src={imagePreviewUrl}
                         alt="Seçilen görsel önizlemesi"
@@ -417,13 +442,13 @@ function NewThreadPageContent() {
                 </div>
 
                 {/* Dosya Yükleme */}
-                <div className="space-y-2 rounded-xl border bg-muted/20 p-3.5">
+                <div className="space-y-2.5 rounded-2xl border border-black/5 dark:border-white/5 bg-muted/30 p-4">
                   <div className="flex items-center justify-between">
-                    <Label className="flex items-center gap-1.5 text-sm font-medium">
+                    <Label className="flex items-center gap-1.5 text-sm font-medium tracking-tight">
                       <Paperclip className="h-4 w-4 text-primary" />
-                      Dosya Ekle (İsteğe bağlı)
+                      Dosya Ekle
                     </Label>
-                    <span className="text-[11px] text-muted-foreground">Maks. 20 MB</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">Maks. 20 MB</span>
                   </div>
 
                   <input
@@ -436,12 +461,14 @@ function NewThreadPageContent() {
                   />
 
                   {attachmentFile ? (
-                    <div className="flex items-center justify-between gap-2 rounded-lg border bg-background p-2.5">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <FileText className="h-5 w-5 shrink-0 text-primary" />
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-black/5 dark:border-white/10 bg-background p-2.5">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                          <FileText className="h-4 w-4" />
+                        </div>
                         <div className="min-w-0">
                           <p className="truncate text-xs font-medium">{attachmentFile.name}</p>
-                          <p className="text-[11px] text-muted-foreground">
+                          <p className="text-[11px] text-muted-foreground tabular-nums">
                             {formatFileSize(attachmentFile.size)}
                           </p>
                         </div>
@@ -472,28 +499,34 @@ function NewThreadPageContent() {
                 </div>
               </div>
 
-              {/* Anonim Paylaşım Seçeneği */}
-              <div className="flex items-start gap-3 rounded-xl border bg-muted/30 p-3.5">
-                <Checkbox
-                  id="is-anonymous"
-                  checked={isAnonymous}
-                  onCheckedChange={(checked) => setIsAnonymous(checked === true)}
-                  disabled={submitting}
-                  className="mt-0.5"
-                />
-                <div className="space-y-0.5">
-                  <label
-                    htmlFor="is-anonymous"
-                    className="flex cursor-pointer items-center gap-1.5 text-sm font-medium leading-none"
-                  >
-                    <EyeOff className="h-4 w-4 text-muted-foreground" />
-                    Anonim olarak paylaş
-                  </label>
-                  <p className="text-xs text-muted-foreground">
-                    İşaretlediğinizde konu kartında adınız ve profil fotoğrafınız yerine &quot;Anonim&quot; görünür.
-                  </p>
+              {/* Instagram / iOS Tarzı Anonim Anahtarı */}
+              <GroupedCard>
+                <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+                      <EyeOff className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="is-anonymous-switch"
+                        className="block cursor-pointer text-sm font-medium tracking-tight text-foreground"
+                      >
+                        Anonim olarak paylaş
+                      </label>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Adınız ve profil fotoğrafınız yerine &quot;Anonim&quot; görünür.
+                      </p>
+                    </div>
+                  </div>
+                  <Switch
+                    id="is-anonymous-switch"
+                    checked={isAnonymous}
+                    onCheckedChange={setIsAnonymous}
+                    disabled={submitting}
+                    aria-label="Anonim olarak paylaş"
+                  />
                 </div>
-              </div>
+              </GroupedCard>
 
               {/* Gönderim Butonları */}
               <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
@@ -519,7 +552,7 @@ function NewThreadPageContent() {
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      Konuyu Paylaş
+                      Paylaş
                     </>
                   )}
                 </Button>
@@ -534,13 +567,7 @@ function NewThreadPageContent() {
 
 export default function NewForumThreadPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="container mx-auto max-w-3xl px-4 py-16 text-center text-sm text-muted-foreground">
-          Yükleniyor...
-        </div>
-      }
-    >
+    <Suspense fallback={<NewThreadSkeleton />}>
       <NewThreadPageContent />
     </Suspense>
   );

@@ -7,10 +7,7 @@ import {
   ArrowLeft,
   Bookmark,
   CornerDownRight,
-  Download,
-  ExternalLink,
   EyeOff,
-  FileText,
   Heart,
   Loader2,
   Lock,
@@ -18,6 +15,7 @@ import {
   Pin,
   PinOff,
   Send,
+  Share2,
   Shield,
   Trash2,
   Unlock,
@@ -30,7 +28,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
+import { FileAttachmentCard } from '@/components/forum/FileAttachmentCard';
 import {
   Dialog,
   DialogContent,
@@ -49,6 +48,37 @@ import {
   type ForumThread,
 } from '@/lib/forum';
 
+function ThreadDetailSkeleton() {
+  return (
+    <div className="container mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-5">
+      <div className="h-5 w-28 animate-pulse rounded-md bg-muted" />
+      <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-6 space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="h-10 w-10 animate-pulse rounded-full bg-muted" />
+          <div className="space-y-1.5">
+            <div className="h-4 w-32 animate-pulse rounded bg-muted" />
+            <div className="h-3 w-24 animate-pulse rounded bg-muted/70" />
+          </div>
+        </div>
+        <div className="h-7 w-3/4 animate-pulse rounded-lg bg-muted" />
+        <div className="space-y-2">
+          <div className="h-4 w-full animate-pulse rounded bg-muted/70" />
+          <div className="h-4 w-5/6 animate-pulse rounded bg-muted/70" />
+          <div className="h-4 w-2/3 animate-pulse rounded bg-muted/60" />
+        </div>
+        <div className="flex gap-2 border-t border-black/5 dark:border-white/5 pt-4">
+          <div className="h-10 w-24 animate-pulse rounded-xl bg-muted/70" />
+          <div className="h-10 w-24 animate-pulse rounded-xl bg-muted/70" />
+        </div>
+      </div>
+      <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-6 space-y-4">
+        <div className="h-5 w-28 animate-pulse rounded bg-muted" />
+        <div className="h-28 w-full animate-pulse rounded-xl bg-muted/50" />
+      </div>
+    </div>
+  );
+}
+
 export default function ForumThreadDetailPage() {
   const params = useParams();
   const threadId = typeof params?.id === 'string' ? params.id : '';
@@ -64,6 +94,7 @@ export default function ForumThreadDetailPage() {
 
   const [thread, setThread] = useState<ForumThread | null>(null);
   const [replies, setReplies] = useState<ForumReply[]>([]);
+  const [poppingAction, setPoppingAction] = useState<string | null>(null);
 
   // Ana yanıt formu
   const [replyContent, setReplyContent] = useState('');
@@ -81,6 +112,13 @@ export default function ForumThreadDetailPage() {
   const [deletingThread, setDeletingThread] = useState(false);
   const [togglingPin, setTogglingPin] = useState(false);
   const [togglingLock, setTogglingLock] = useState(false);
+
+  const triggerPop = (key: string) => {
+    setPoppingAction(key);
+    window.setTimeout(() => {
+      setPoppingAction((current) => (current === key ? null : current));
+    }, 320);
+  };
 
   const fetchThreadDetail = useCallback(async () => {
     if (!threadId) return;
@@ -145,7 +183,6 @@ export default function ForumThreadDetailPage() {
       const rawReplies = (repliesRes.data || []) as ForumReply[];
       const likesData = (likesRes.data || []) as { user_id: string }[];
 
-      // Forum bilgisini ve anonim olmayan yazar profillerini paralel çek
       const authorIds = new Set<string>();
       if (!rawThread.is_anonymous && rawThread.author_id) {
         authorIds.add(rawThread.author_id);
@@ -217,7 +254,7 @@ export default function ForumThreadDetailPage() {
     router.push('/login');
   };
 
-  // Beğen
+  // Beğen (Optimistic + Micro-interaction)
   const handleToggleLike = async () => {
     if (!thread) return;
     if (!currentUserId) {
@@ -226,6 +263,8 @@ export default function ForumThreadDetailPage() {
     }
 
     const wasLiked = Boolean(thread.is_liked);
+    triggerPop('like');
+
     setThread((prev) =>
       prev
         ? {
@@ -235,6 +274,10 @@ export default function ForumThreadDetailPage() {
           }
         : prev
     );
+
+    if (!wasLiked) {
+      toast.success('Konu beğenildi');
+    }
 
     const { error } = wasLiked
       ? await supabase
@@ -260,7 +303,7 @@ export default function ForumThreadDetailPage() {
     }
   };
 
-  // Kaydet
+  // Kaydet (Optimistic + Micro-interaction)
   const handleToggleBookmark = async () => {
     if (!thread) return;
     if (!currentUserId) {
@@ -269,7 +312,10 @@ export default function ForumThreadDetailPage() {
     }
 
     const wasBookmarked = Boolean(thread.is_bookmarked);
+    triggerPop('bookmark');
+
     setThread((prev) => (prev ? { ...prev, is_bookmarked: !wasBookmarked } : prev));
+    toast.success(wasBookmarked ? 'Kaydedilenlerden kaldırıldı' : 'Konu kaydedildi');
 
     const { error } = wasBookmarked
       ? await supabase
@@ -284,10 +330,18 @@ export default function ForumThreadDetailPage() {
     if (error) {
       setThread((prev) => (prev ? { ...prev, is_bookmarked: wasBookmarked } : prev));
       toast.error('Kaydetme işlemi başarısız oldu.');
-      return;
     }
+  };
 
-    toast.success(wasBookmarked ? 'Kaydedilenlerden kaldırıldı.' : 'Konu kaydedildi.');
+  // Paylaş (Bağlantı Kopyala)
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      triggerPop('share');
+      toast.success('Bağlantı kopyalandı');
+    } catch {
+      toast.error('Bağlantı kopyalanamadı.');
+    }
   };
 
   // Ana yanıt gönder
@@ -337,7 +391,7 @@ export default function ForumThreadDetailPage() {
       setReplies((prev) => [...prev, newReply]);
       setReplyContent('');
       setReplyAnonymous(false);
-      toast.success('Yanıtınız eklendi.');
+      toast.success('Yanıtınız eklendi');
     } finally {
       setSubmittingReply(false);
     }
@@ -391,7 +445,7 @@ export default function ForumThreadDetailPage() {
       setReplyingToId(null);
       setNestedContent('');
       setNestedAnonymous(false);
-      toast.success('Yanıtınız eklendi.');
+      toast.success('Yanıtınız eklendi');
     } finally {
       setSubmittingNested(false);
     }
@@ -415,7 +469,7 @@ export default function ForumThreadDetailPage() {
       toast.error('Sabitleme durumu güncellenemedi: ' + error.message);
       return;
     }
-    toast.success(nextPinned ? 'Konu sabitlendi.' : 'Konunun sabitlemesi kaldırıldı.');
+    toast.success(nextPinned ? 'Konu sabitlendi' : 'Konunun sabitlemesi kaldırıldı');
   };
 
   // Admin: Kilitle (Lock)
@@ -439,7 +493,7 @@ export default function ForumThreadDetailPage() {
     if (nextLocked) {
       setReplyingToId(null);
     }
-    toast.success(nextLocked ? 'Konu kilitlendi.' : 'Konunun kilidi açıldı.');
+    toast.success(nextLocked ? 'Konu kilitlendi' : 'Konunun kilidi açıldı');
   };
 
   // Admin: Konuyu Sil
@@ -455,19 +509,17 @@ export default function ForumThreadDetailPage() {
       return;
     }
 
-    toast.success('Konu silindi.');
+    toast.success('Konu silindi');
     setDeleteDialogOpen(false);
     router.replace('/forum');
     router.refresh();
   };
 
-  // Admin: Yanıtı Sil (Optimistic UI + alt yanıt temizliği)
+  // Admin: Yanıtı Sil (Optimistic UI)
   const handleDeleteReply = async (replyId: string) => {
     if (!isAdmin) return;
 
     const previousReplies = replies;
-
-    // Silinen yanıt ve alt yanıtlarını (cascade) yerel state'ten kaldır
     const toRemove = new Set<string>([replyId]);
     let changed = true;
     while (changed) {
@@ -493,7 +545,7 @@ export default function ForumThreadDetailPage() {
       return;
     }
 
-    toast.success('Yanıt silindi.');
+    toast.success('Yanıt silindi');
   };
 
   const renderReplyNode = (reply: ForumReply, depth = 0) => {
@@ -501,20 +553,22 @@ export default function ForumThreadDetailPage() {
       ? 'Anonim'
       : reply.author?.name || 'Unirny Üyesi';
     const isReplyingHere = replyingToId === reply.id;
-    // Mobilde aşırı daralmayı engellemek için görsel girintiyi 3 seviyede sınırla
-    const indentClass = depth > 0 ? 'ml-3 border-l-2 border-border pl-3 sm:ml-6 sm:pl-4' : '';
+    const indentClass =
+      depth > 0
+        ? 'ml-3 border-l-2 border-black/8 dark:border-white/10 pl-3 sm:ml-6 sm:pl-4'
+        : '';
 
     return (
       <div key={reply.id} className={`space-y-3 ${indentClass}`}>
-        <div className="rounded-xl border bg-card p-3.5 sm:p-4">
+        <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-3.5 sm:p-4 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
           <div className="mb-2 flex items-start justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
               {reply.is_anonymous ? (
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                   <UserRound className="h-4 w-4" />
                 </div>
               ) : (
-                <Avatar className="h-7 w-7 shrink-0">
+                <Avatar className="h-7 w-7 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
                   <AvatarImage
                     src={
                       reply.author?.avatar_url ||
@@ -531,14 +585,16 @@ export default function ForumThreadDetailPage() {
                   {!reply.is_anonymous && reply.author_id ? (
                     <Link
                       href={`/profile/${reply.author_id}`}
-                      className="font-semibold text-foreground hover:text-primary transition-colors truncate"
+                      className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
                     >
                       {replyAuthorName}
                     </Link>
                   ) : (
-                    <span className="font-semibold text-foreground">{replyAuthorName}</span>
+                    <span className="font-semibold tracking-tight text-foreground">
+                      {replyAuthorName}
+                    </span>
                   )}
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs text-muted-foreground tabular-nums">
                     · {formatRelativeTime(reply.created_at)}
                   </span>
                 </div>
@@ -586,7 +642,7 @@ export default function ForumThreadDetailPage() {
                     setNestedAnonymous(false);
                   }
                 }}
-                className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-95"
               >
                 <CornerDownRight className="h-3.5 w-3.5" />
                 {isReplyingHere ? 'Vazgeç' : 'Yanıtla'}
@@ -597,7 +653,7 @@ export default function ForumThreadDetailPage() {
           {isReplyingHere && !thread?.is_locked && (
             <form
               onSubmit={(e) => handleCreateNestedReply(reply.id, e)}
-              className="mt-3 space-y-3 rounded-lg border bg-muted/30 p-3"
+              className="mt-3 space-y-3 rounded-2xl border border-black/5 dark:border-white/10 bg-muted/35 p-3.5"
             >
               <Textarea
                 value={nestedContent}
@@ -605,20 +661,21 @@ export default function ForumThreadDetailPage() {
                 placeholder={`${replyAuthorName} kullanıcısına yanıt yaz...`}
                 rows={3}
                 disabled={submittingNested}
-                className="bg-background text-base sm:text-sm"
+                className="rounded-xl bg-background text-base sm:text-sm"
                 required
               />
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2">
-                  <Checkbox
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Switch
                     id={`nested-anon-${reply.id}`}
                     checked={nestedAnonymous}
-                    onCheckedChange={(checked) => setNestedAnonymous(checked === true)}
+                    onCheckedChange={setNestedAnonymous}
                     disabled={submittingNested}
+                    aria-label="Anonim olarak yanıtla"
                   />
                   <label
                     htmlFor={`nested-anon-${reply.id}`}
-                    className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground"
+                    className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted-foreground"
                   >
                     <EyeOff className="h-3.5 w-3.5" />
                     Anonim olarak yanıtla
@@ -646,7 +703,7 @@ export default function ForumThreadDetailPage() {
                     ) : (
                       <Send className="h-3.5 w-3.5" />
                     )}
-                    Gönder
+                    Yanıtla
                   </Button>
                 </div>
               </div>
@@ -664,20 +721,15 @@ export default function ForumThreadDetailPage() {
   };
 
   if (loading) {
-    return (
-      <div className="container mx-auto flex max-w-4xl flex-col items-center justify-center px-4 py-20 text-sm text-muted-foreground">
-        <Loader2 className="mb-3 h-7 w-7 animate-spin text-primary" />
-        <span>Konu yükleniyor...</span>
-      </div>
-    );
+    return <ThreadDetailSkeleton />;
   }
 
   if (notFound || !thread) {
     return (
       <div className="container mx-auto max-w-2xl px-4 py-16 text-center">
-        <Card className="border-dashed">
+        <Card className="border-dashed border-black/10 dark:border-white/10">
           <CardContent className="py-12 space-y-3">
-            <h1 className="text-xl font-semibold">Konu Bulunamadı</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Konu Bulunamadı</h1>
             <p className="text-sm text-muted-foreground">
               Bu konu silinmiş olabilir veya bağlantı geçersizdir.
             </p>
@@ -697,11 +749,11 @@ export default function ForumThreadDetailPage() {
 
   return (
     <div className="container mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-5">
-      {/* Üst Geri Dönüş & Forum Yolu */}
+      {/* Üst Geri Dönüş & Forum Rozeti */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/forum"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+          className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-sm text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
           Foruma Dön
@@ -709,7 +761,10 @@ export default function ForumThreadDetailPage() {
 
         {thread.forum && (
           <Link href={`/forum?forum=${encodeURIComponent(thread.forum.id)}`}>
-            <Badge variant="outline" className="hover:bg-muted transition-colors">
+            <Badge
+              variant="outline"
+              className="rounded-full border-black/10 dark:border-white/10 hover:bg-muted transition-colors"
+            >
               {thread.forum.name}
             </Badge>
           </Link>
@@ -718,9 +773,9 @@ export default function ForumThreadDetailPage() {
 
       {/* Admin Moderasyon Çubuğu (Yalnızca platform_role === 'admin') */}
       {isAdmin && (
-        <Card className="border-red-500/30 bg-red-500/5">
-          <CardContent className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2 text-sm font-semibold text-red-600 dark:text-red-400">
+        <Card className="border-red-500/25 bg-red-500/[0.04]">
+          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 text-sm font-semibold tracking-tight text-red-600 dark:text-red-400">
               <Shield className="h-4 w-4 shrink-0" />
               Admin Moderasyonu
             </div>
@@ -793,7 +848,7 @@ export default function ForumThreadDetailPage() {
                   <UserRound className="h-5 w-5" />
                 </div>
               ) : (
-                <Avatar className="h-10 w-10 shrink-0">
+                <Avatar className="h-10 w-10 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
                   <AvatarImage
                     src={
                       thread.author?.avatar_url ||
@@ -810,15 +865,17 @@ export default function ForumThreadDetailPage() {
                   {!thread.is_anonymous && thread.author_id ? (
                     <Link
                       href={`/profile/${thread.author_id}`}
-                      className="font-semibold text-foreground hover:text-primary transition-colors truncate"
+                      className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
                     >
                       {threadAuthorName}
                     </Link>
                   ) : (
-                    <span className="font-semibold text-foreground">{threadAuthorName}</span>
+                    <span className="font-semibold tracking-tight text-foreground">
+                      {threadAuthorName}
+                    </span>
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs text-muted-foreground tabular-nums">
                   {!thread.is_anonymous && thread.author?.university
                     ? `${thread.author.university} · `
                     : ''}
@@ -829,13 +886,16 @@ export default function ForumThreadDetailPage() {
 
             <div className="flex flex-wrap items-center gap-1.5">
               {thread.is_pinned && (
-                <Badge variant="secondary" className="gap-1 bg-amber-500/15 text-amber-700 dark:text-amber-400">
+                <Badge
+                  variant="secondary"
+                  className="gap-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                >
                   <Pin className="h-3 w-3" />
                   Sabitlendi
                 </Badge>
               )}
               {thread.is_locked && (
-                <Badge variant="outline" className="gap-1 text-muted-foreground">
+                <Badge variant="outline" className="gap-1 rounded-full text-muted-foreground">
                   <Lock className="h-3 w-3" />
                   Kilitli
                 </Badge>
@@ -855,7 +915,7 @@ export default function ForumThreadDetailPage() {
 
           {/* Görsel Önizleme */}
           {thread.image_url && (
-            <div className="overflow-hidden rounded-xl border bg-muted/20">
+            <div className="overflow-hidden rounded-2xl border border-black/5 dark:border-white/10 bg-muted/20">
               <a
                 href={thread.image_url}
                 target="_blank"
@@ -872,37 +932,17 @@ export default function ForumThreadDetailPage() {
             </div>
           )}
 
-          {/* İndirilebilir Dosya Eki */}
+          {/* Şık Dosya Eki Kartı */}
           {thread.file_url && (
-            <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <FileText className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{downloadableFileName}</p>
-                  <p className="text-xs text-muted-foreground">Ek dosya</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <a
-                  href={thread.file_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  download={downloadableFileName}
-                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-input bg-background px-3.5 text-sm font-medium hover:bg-muted transition-colors w-full sm:w-auto"
-                >
-                  <Download className="h-4 w-4" />
-                  İndir
-                  <ExternalLink className="h-3.5 w-3.5 opacity-60" />
-                </a>
-              </div>
-            </div>
+            <FileAttachmentCard
+              fileUrl={thread.file_url}
+              fileName={downloadableFileName}
+            />
           )}
 
-          {/* Beğen & Kaydet Aksiyon Çubuğu */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-            <div className="flex items-center gap-2">
+          {/* Beğen, Kaydet & Paylaş Aksiyon Çubuğu */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/5 dark:border-white/5 pt-4">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 variant={thread.is_liked ? 'default' : 'outline'}
@@ -910,13 +950,17 @@ export default function ForumThreadDetailPage() {
                 onClick={handleToggleLike}
                 className={`min-h-10 gap-1.5 ${
                   thread.is_liked
-                    ? 'bg-rose-600 text-white hover:bg-rose-700'
+                    ? 'bg-rose-600 text-white shadow-[0_2px_10px_-2px_rgba(225,29,72,0.45)] hover:bg-rose-700'
                     : ''
                 }`}
               >
-                <Heart className={`h-4 w-4 ${thread.is_liked ? 'fill-current' : ''}`} />
+                <Heart
+                  className={`h-4 w-4 ${thread.is_liked ? 'fill-current' : ''} ${
+                    poppingAction === 'like' ? 'animate-tactile-pop' : ''
+                  }`}
+                />
                 <span>Beğen</span>
-                <span className="ml-0.5 rounded-full bg-black/10 px-1.5 py-0.5 text-xs dark:bg-white/15">
+                <span className="ml-0.5 rounded-full bg-black/10 px-1.5 py-0.5 text-xs font-semibold tabular-nums dark:bg-white/15">
                   {thread.likes_count || 0}
                 </span>
               </Button>
@@ -928,12 +972,31 @@ export default function ForumThreadDetailPage() {
                 onClick={handleToggleBookmark}
                 className="min-h-10 gap-1.5"
               >
-                <Bookmark className={`h-4 w-4 ${thread.is_bookmarked ? 'fill-current text-primary' : ''}`} />
+                <Bookmark
+                  className={`h-4 w-4 ${thread.is_bookmarked ? 'fill-current text-primary' : ''} ${
+                    poppingAction === 'bookmark' ? 'animate-tactile-pop' : ''
+                  }`}
+                />
                 <span>{thread.is_bookmarked ? 'Kaydedildi' : 'Kaydet'}</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleCopyLink}
+                className="min-h-10 gap-1.5"
+              >
+                <Share2
+                  className={`h-4 w-4 ${
+                    poppingAction === 'share' ? 'animate-tactile-pop' : ''
+                  }`}
+                />
+                <span className="hidden sm:inline">Paylaş</span>
               </Button>
             </div>
 
-            <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+            <div className="flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
               <MessageSquare className="h-4 w-4" />
               <span>{replies.length} yanıt</span>
             </div>
@@ -944,17 +1007,22 @@ export default function ForumThreadDetailPage() {
       {/* Yanıtlar Bölümü */}
       <Card>
         <CardHeader className="pb-4">
-          <CardTitle className="text-lg">Yanıtlar ({replies.length})</CardTitle>
+          <CardTitle className="text-lg tracking-tight tabular-nums">
+            Yanıtlar ({replies.length})
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Yeni Yanıt Yazma Alanı */}
           {thread.is_locked ? (
-            <div className="flex items-center gap-2.5 rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2.5 rounded-2xl border border-black/5 dark:border-white/5 bg-muted/40 p-4 text-sm text-muted-foreground">
               <Lock className="h-4 w-4 shrink-0" />
               <span>Bu konu yönetici tarafından kilitlenmiştir. Yeni yanıt eklenemez.</span>
             </div>
           ) : (
-            <form onSubmit={handleCreateReply} className="space-y-3 rounded-xl border bg-muted/20 p-4">
+            <form
+              onSubmit={handleCreateReply}
+              className="space-y-3.5 rounded-2xl border border-black/5 dark:border-white/5 bg-muted/25 p-4"
+            >
               <Textarea
                 value={replyContent}
                 onChange={(e) => setReplyContent(e.target.value)}
@@ -965,20 +1033,21 @@ export default function ForumThreadDetailPage() {
                 }
                 rows={3}
                 disabled={submittingReply}
-                className="bg-background text-base sm:text-sm"
+                className="rounded-xl bg-background text-base sm:text-sm"
               />
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="reply-anonymous"
+                <div className="flex items-center gap-2.5">
+                  <Switch
+                    id="reply-anonymous-switch"
                     checked={replyAnonymous}
-                    onCheckedChange={(checked) => setReplyAnonymous(checked === true)}
+                    onCheckedChange={setReplyAnonymous}
                     disabled={submittingReply}
+                    aria-label="Anonim olarak yanıtla"
                   />
                   <label
-                    htmlFor="reply-anonymous"
-                    className="flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground"
+                    htmlFor="reply-anonymous-switch"
+                    className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-muted-foreground"
                   >
                     <EyeOff className="h-4 w-4" />
                     Anonim olarak yanıtla
@@ -1008,8 +1077,16 @@ export default function ForumThreadDetailPage() {
 
           {/* Yanıt Ağacı */}
           {replyTree.length === 0 ? (
-            <div className="py-10 text-center text-sm text-muted-foreground">
-              Henüz yanıt yazılmamış. İlk yanıtı sen paylaş!
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-black/10 dark:border-white/10 py-10 px-4 text-center">
+              <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
+                <MessageSquare className="h-5 w-5" />
+              </div>
+              <p className="text-sm font-medium tracking-tight text-foreground">
+                Henüz yanıt yazılmamış
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Tartışmayı başlatan ilk yanıtı sen bırakabilirsin.
+              </p>
             </div>
           ) : (
             <div className="space-y-4">
@@ -1021,9 +1098,9 @@ export default function ForumThreadDetailPage() {
 
       {/* Admin Konu Silme Onay Modalı */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <DialogContent>
+        <DialogContent className="rounded-2xl border-black/5 dark:border-white/10">
           <DialogHeader>
-            <DialogTitle>Konuyu Sil</DialogTitle>
+            <DialogTitle className="tracking-tight">Konuyu Sil</DialogTitle>
             <DialogDescription>
               Bu konuyu ve altındaki tüm yanıtları kalıcı olarak silmek istediğinize emin misiniz? Bu işlem geri alınamaz.
             </DialogDescription>

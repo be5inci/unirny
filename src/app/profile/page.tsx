@@ -10,7 +10,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { User, Medal, BookOpen, Calendar, Briefcase, Settings, Edit, MapPin, GraduationCap, Star, Award, Heart, MessageSquare, DownloadIcon } from "lucide-react";
+import { User, BookOpen, Edit, MapPin, GraduationCap, Star, Award, Heart, MessageSquare, DownloadIcon, Bookmark, KeyRound, ShieldCheck } from "lucide-react";
+import { GroupedCard, GroupedRow } from "@/components/ui/grouped-list";
 import Link from "next/link";
 import { createClient } from "@/utils/supabase/client";
 import { toast } from 'sonner';
@@ -127,9 +128,44 @@ export default function ProfilePage() {
     }
   };
 
-  if (loading) return <div className="p-8 text-center">Yükleniyor...</div>;
+  if (loading) {
+    return (
+      <div className="container max-w-5xl mx-auto py-8 px-4 space-y-6">
+        <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card overflow-hidden">
+          <div className="h-32 animate-pulse bg-muted" />
+          <div className="p-6 flex flex-col md:flex-row items-center md:items-start gap-6 -mt-12">
+            <div className="h-28 w-28 animate-pulse rounded-full border-4 border-background bg-muted" />
+            <div className="flex-1 space-y-3 mt-4 w-full">
+              <div className="h-7 w-48 animate-pulse rounded-lg bg-muted mx-auto md:mx-0" />
+              <div className="h-4 w-64 animate-pulse rounded bg-muted/70 mx-auto md:mx-0" />
+              <div className="flex gap-2 justify-center md:justify-start pt-2">
+                <div className="h-6 w-20 animate-pulse rounded-full bg-muted/70" />
+                <div className="h-6 w-20 animate-pulse rounded-full bg-muted/70" />
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-black/5 dark:border-white/5 bg-card p-4 space-y-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="h-12 animate-pulse rounded-xl bg-muted/50" />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
-  if (!authUser || !user) return <div className="p-8 text-center">Lütfen giriş yapın.</div>;
+  if (!authUser || !user) {
+    return (
+      <div className="container max-w-md mx-auto py-16 px-4 text-center">
+        <Card className="border-dashed">
+          <CardContent className="py-10 space-y-3">
+            <p className="font-semibold tracking-tight">Profilini görmek için giriş yapmalısın</p>
+            <Button render={<Link href="/login" />} className="mt-2">Giriş Yap</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="container max-w-5xl mx-auto py-8 px-4 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -222,7 +258,7 @@ export default function ProfilePage() {
                 )}
                 
                 {/* Karma Score Badge */}
-                <div className="ml-0 md:ml-auto flex items-center gap-2 bg-amber-500/10 text-amber-600 dark:text-amber-400 px-3 py-1 rounded-full font-bold border border-amber-500/20 shadow-sm mt-4 md:mt-0 transition-transform hover:scale-105">
+                <div className="ml-0 md:ml-auto flex items-center gap-2 bg-amber-500/10 text-amber-600 dark:text-amber-400 px-3 py-1 rounded-full font-bold tabular-nums border border-amber-500/20 shadow-sm mt-4 md:mt-0 transition-transform hover:scale-105">
                   <Award className="w-5 h-5" />
                   Karma: {user?.karma_score || 0}
                 </div>
@@ -241,13 +277,46 @@ export default function ProfilePage() {
         </CardContent>
       </Card>
 
+      {/* Instagram Ayarlar Stili Gruplanmış Hesap & Kısayollar Kartı */}
+      <section className="space-y-2.5">
+        <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Hesap & Tercihler
+        </h2>
+        <GroupedCard>
+          <GroupedRow
+            icon={<Edit className="h-4 w-4" />}
+            title="Profil Bilgilerini Düzenle"
+            description="Fakülte, sınıf, şehir ve ilgi alanlarını güncelle"
+            onClick={() => setIsEditModalOpen(true)}
+          />
+          <GroupedRow
+            icon={<Bookmark className="h-4 w-4" />}
+            title="Kaydedilen Forum Konularım"
+            description="Daha sonra okumak için işaretlediğin tartışmalar"
+            href="/forum?tab=saved"
+          />
+          <GroupedRow
+            icon={<KeyRound className="h-4 w-4" />}
+            title="Şifre ve Güvenlik"
+            description="E-posta üzerinden şifre sıfırlama bağlantısı iste"
+            href="/forgot-password"
+          />
+          <GroupedRow
+            icon={<ShieldCheck className="h-4 w-4" />}
+            title="Gizlilik ve KVKK"
+            description="Veri işleme ilkeleri ve gizlilik politikasını incele"
+            href="/legal/privacy"
+          />
+        </GroupedCard>
+      </section>
+
       {/* Activities Tabs */}
       <Tabs defaultValue="posts" className="w-full">
-        <TabsList className="w-full justify-start border-b rounded-none h-12 bg-transparent overflow-x-auto overflow-y-hidden">
-          <TabsTrigger value="posts" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none">Gönderilerim ({posts.length})</TabsTrigger>
-          <TabsTrigger value="homeworks" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none">Kaynaklarım ({homeworks.length})</TabsTrigger>
-          <TabsTrigger value="events" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none">Etkinliklerim ({events.length})</TabsTrigger>
-          <TabsTrigger value="projects" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none">Projelerim ({projects.length})</TabsTrigger>
+        <TabsList className="w-full justify-start border-b rounded-none h-12 bg-transparent overflow-x-auto overflow-y-hidden no-scrollbar">
+          <TabsTrigger value="posts" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none tabular-nums">Gönderilerim ({posts.length})</TabsTrigger>
+          <TabsTrigger value="homeworks" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none tabular-nums">Kaynaklarım ({homeworks.length})</TabsTrigger>
+          <TabsTrigger value="events" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none tabular-nums">Etkinliklerim ({events.length})</TabsTrigger>
+          <TabsTrigger value="projects" className="data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-6 shadow-none tabular-nums">Projelerim ({projects.length})</TabsTrigger>
         </TabsList>
         
         <div className="mt-6">
@@ -266,7 +335,7 @@ export default function ProfilePage() {
                       loading="lazy"
                     />
                   )}
-                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-4 text-xs text-muted-foreground tabular-nums">
                     <span>{new Date(post.created_at).toLocaleDateString('tr-TR')}</span>
                     <span className="flex items-center gap-1"><Heart className="w-3.5 h-3.5" /> {post.likes_count || 0}</span>
                     <span className="flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5" /> {post.comments_count || 0}</span>
