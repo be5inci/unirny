@@ -94,7 +94,10 @@ function NewThreadPageContent() {
     async function init() {
       const [{ data: sessionData }, { data: forumsData, error: forumsError }] = await Promise.all([
         supabase.auth.getSession(),
-        supabase.from('forums').select('*').order('created_at', { ascending: true }),
+        supabase
+          .from('forums')
+          .select('id, slug, name, description, creator_id, created_at')
+          .order('created_at', { ascending: true }),
       ]);
 
       if (!active) return;
@@ -255,7 +258,7 @@ function NewThreadPageContent() {
         author_id: userId,
         title: trimmedTitle,
         content: trimmedContent,
-        image_url: uploadedImageUrl,
+        media_url: uploadedImageUrl,
         file_url: uploadedFileUrl,
         file_name: attachmentFile ? attachmentFile.name : null,
         is_anonymous: isAnonymous,

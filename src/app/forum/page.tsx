@@ -175,10 +175,15 @@ function ForumPageContent() {
 
       const [forumsRes, threadsRes, likesRes, repliesRes, bookmarksRes, myProfileRes] =
         await Promise.all([
-          supabase.from('forums').select('*').order('created_at', { ascending: true }),
+          supabase
+            .from('forums')
+            .select('id, slug, name, description, creator_id, created_at')
+            .order('created_at', { ascending: true }),
           supabase
             .from('forum_threads')
-            .select('*')
+            .select(
+              'id, forum_id, author_id, title, content, media_url, file_url, file_name, is_anonymous, is_pinned, is_locked, created_at, updated_at'
+            )
             .order('is_pinned', { ascending: false })
             .order('created_at', { ascending: false })
             .limit(100),
@@ -1245,17 +1250,17 @@ function ForumPageContent() {
                           </p>
                         </Link>
 
-                        {thread.image_url && (
+                        {thread.media_url && (
                           <button
                             type="button"
                             onClick={() =>
-                              setLightboxImage({ src: thread.image_url!, alt: thread.title })
+                              setLightboxImage({ src: thread.media_url!, alt: thread.title })
                             }
                             aria-label="Görseli büyüt"
                             className="hidden h-20 w-24 shrink-0 cursor-zoom-in overflow-hidden rounded-xl border border-black/5 dark:border-white/10 bg-muted/30 sm:block"
                           >
                             <img
-                              src={thread.image_url}
+                              src={thread.media_url}
                               alt={thread.title}
                               className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
                               loading="lazy"
@@ -1301,11 +1306,11 @@ function ForumPageContent() {
                             <span className="hidden sm:inline">yanıt</span>
                           </Link>
 
-                          {thread.image_url && (
+                          {thread.media_url && (
                             <button
                               type="button"
                               onClick={() =>
-                                setLightboxImage({ src: thread.image_url!, alt: thread.title })
+                                setLightboxImage({ src: thread.media_url!, alt: thread.title })
                               }
                               className="inline-flex items-center gap-1 rounded-lg bg-muted/70 px-2 py-1 text-[11px] sm:hidden"
                             >

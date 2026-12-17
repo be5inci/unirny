@@ -1825,7 +1825,7 @@ CREATE TABLE IF NOT EXISTS public.forum_threads (
   author_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   title text NOT NULL,
   content text NOT NULL,
-  image_url text,
+  media_url text,
   file_url text,
   file_name text,
   is_anonymous boolean NOT NULL DEFAULT false,
@@ -1846,19 +1846,17 @@ CREATE TABLE IF NOT EXISTS public.forum_replies (
 );
 
 CREATE TABLE IF NOT EXISTS public.forum_likes (
-  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
-  thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
   created_at timestamptz DEFAULT now(),
-  UNIQUE (thread_id, user_id)
+  PRIMARY KEY (user_id, thread_id)
 );
 
 CREATE TABLE IF NOT EXISTS public.forum_bookmarks (
-  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
-  thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
   created_at timestamptz DEFAULT now(),
-  UNIQUE (thread_id, user_id)
+  PRIMARY KEY (user_id, thread_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_forum_threads_forum_id ON public.forum_threads(forum_id);

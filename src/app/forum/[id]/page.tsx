@@ -171,17 +171,23 @@ export default function ForumThreadDetailPage() {
       setCurrentUserId(uid);
 
       const [threadRes, repliesRes, likesRes, bookmarkRes, myProfileRes] = await Promise.all([
-        supabase.from('forum_threads').select('*').eq('id', threadId).maybeSingle(),
+        supabase
+          .from('forum_threads')
+          .select(
+            'id, forum_id, author_id, title, content, media_url, file_url, file_name, is_anonymous, is_pinned, is_locked, created_at, updated_at'
+          )
+          .eq('id', threadId)
+          .maybeSingle(),
         supabase
           .from('forum_replies')
-          .select('*')
+          .select('id, thread_id, author_id, parent_id, content, is_anonymous, created_at')
           .eq('thread_id', threadId)
           .order('created_at', { ascending: true }),
         supabase.from('forum_likes').select('user_id').eq('thread_id', threadId),
         uid
           ? supabase
               .from('forum_bookmarks')
-              .select('id')
+              .select('thread_id')
               .eq('thread_id', threadId)
               .eq('user_id', uid)
               .maybeSingle()
@@ -234,7 +240,11 @@ export default function ForumThreadDetailPage() {
       const authorIdList = Array.from(authorIds);
       const [forumRes, profilesRes] = await Promise.all([
         rawThread.forum_id
-          ? supabase.from('forums').select('*').eq('id', rawThread.forum_id).maybeSingle()
+          ? supabase
+              .from('forums')
+              .select('id, slug, name, description, creator_id, created_at')
+              .eq('id', rawThread.forum_id)
+              .maybeSingle()
           : Promise.resolve({ data: null, error: null }),
         authorIdList.length > 0
           ? supabase
@@ -1036,7 +1046,7 @@ export default function ForumThreadDetailPage() {
           </div>
 
           {/* Görsel Önizleme (Tıklandığında Tam Ekran Lightbox Açar) */}
-          {thread.image_url && (
+          {thread.media_url && (
             <button
               type="button"
               onClick={() => setLightboxOpen(true)}
@@ -1044,7 +1054,7 @@ export default function ForumThreadDetailPage() {
               aria-label="Görseli tam ekran büyüt"
             >
               <img
-                src={thread.image_url}
+                src={thread.media_url}
                 alt={thread.title}
                 className="max-h-[520px] w-full object-contain transition-transform duration-300 group-hover:scale-[1.01]"
               />
@@ -1365,7 +1375,7 @@ export default function ForumThreadDetailPage() {
 
       {/* Tam Ekran Görsel Lightbox */}
       <ImageLightbox
-        src={lightboxOpen ? (thread.image_url ?? null) : null}
+        src={lightboxOpen ? (thread.media_url ?? null) : null}
         alt={thread.title}
         onClose={() => setLightboxOpen(false)}
       />
