@@ -267,7 +267,11 @@ function NewThreadPageContent() {
         .select('id')
         .single();
 
-      if (error && error.code === '42703' && (error.message || '').toLowerCase().includes('file_name')) {
+      if (
+        error &&
+        (error.code === '42703' || error.code === 'PGRST204') &&
+        (error.message || '').toLowerCase().includes('file_name')
+      ) {
         delete payload.file_name;
         const retry = await supabase
           .from('forum_threads')

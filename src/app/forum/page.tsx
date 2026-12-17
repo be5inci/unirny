@@ -377,7 +377,7 @@ function ForumPageContent() {
         name: trimmedName,
         slug: baseSlug,
         description: trimmedDesc || null,
-        created_by: currentUserId,
+        creator_id: currentUserId,
       };
 
       let { data, error } = await supabase.from('forums').insert(payload).select().single();
@@ -389,14 +389,14 @@ function ForumPageContent() {
         error = retry.error;
       }
 
-      if (error && error.code === '42703') {
+      if (error && (error.code === '42703' || error.code === 'PGRST204')) {
         const msg = (error.message || '').toLowerCase();
         const fallbackPayload: Record<string, unknown> = {
           name: trimmedName,
           description: trimmedDesc || null,
+          creator_id: currentUserId,
         };
         if (!msg.includes('slug')) fallbackPayload.slug = payload.slug;
-        if (!msg.includes('created_by')) fallbackPayload.created_by = currentUserId;
         const retry = await supabase.from('forums').insert(fallbackPayload).select().single();
         data = retry.data;
         error = retry.error;

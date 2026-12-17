@@ -3,7 +3,7 @@ export interface Forum {
   name: string;
   slug?: string | null;
   description?: string | null;
-  created_by?: string | null;
+  creator_id?: string | null;
   created_at: string;
 }
 

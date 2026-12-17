@@ -1815,7 +1815,7 @@ CREATE TABLE IF NOT EXISTS public.forums (
   name text NOT NULL,
   slug text UNIQUE,
   description text,
-  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  creator_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at timestamptz DEFAULT now()
 );
 
@@ -1882,7 +1882,7 @@ FOR SELECT USING (true);
 DROP POLICY IF EXISTS "Giriş yapanlar forum oluşturabilir" ON public.forums;
 CREATE POLICY "Giriş yapanlar forum oluşturabilir" ON public.forums
 FOR INSERT TO authenticated
-WITH CHECK (auth.uid() IS NOT NULL AND (created_by IS NULL OR created_by = auth.uid()));
+WITH CHECK (auth.uid() = creator_id);
 
 DROP POLICY IF EXISTS "Admin forumları güncelleyebilir" ON public.forums;
 CREATE POLICY "Admin forumları güncelleyebilir" ON public.forums
