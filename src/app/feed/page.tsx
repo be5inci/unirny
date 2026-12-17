@@ -52,7 +52,8 @@ function timeAgo(dateString: string) {
 }
 
 // Hashtag formatlayıcı
-function formatContentWithHashtags(content: string) {
+function formatContentWithHashtags(content?: string | null) {
+  if (!content) return null;
   const regex = /#[\p{L}\d_]+/gu;
   const parts = content.split(regex);
   const matches = content.match(regex) || [];
@@ -403,8 +404,14 @@ function FeedContent() {
     if (currentUserRole === 'viewer') {
       return toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
     }
-    if (!newPostContent.trim() && !mediaFile && !pollEnabled) return toast.error('Lütfen bir içerik ekleyin.');
-    if (newPostContent.length > 500) return toast.error('Gönderi en fazla 500 karakter olabilir.');
+
+    const trimmedContent = newPostContent.trim();
+    if (!trimmedContent && !mediaFile && !pollEnabled) {
+      return toast.error('Lütfen bir metin, görsel veya anket ekleyin.');
+    }
+    if (trimmedContent.length > 500) {
+      return toast.error('Gönderi en fazla 500 karakter olabilir.');
+    }
 
     if (pollEnabled) {
       if (!pollQuestion.trim()) return toast.error('Lütfen anket sorusunu yazın.');
@@ -413,7 +420,7 @@ function FeedContent() {
     }
 
     setIsPosting(true);
-    let uploadedMediaUrl = null;
+    let uploadedMediaUrl: string | null = null;
 
     try {
       // 1. Upload Media
@@ -438,17 +445,21 @@ function FeedContent() {
       }
 
       // 2. Extract Hashtags
-      const extractedHashtags = Array.from(new Set(
-        (newPostContent.match(/#[\p{L}\d_]+/gu) || []).map(tag => tag.replace('#', ''))
-      ));
+      const extractedHashtags = trimmedContent
+        ? Array.from(
+            new Set(
+              (trimmedContent.match(/#[\p{L}\d_]+/gu) || []).map((tag) => tag.replace('#', ''))
+            )
+          )
+        : [];
 
-      // 3. Insert Post payload
+      // 3. Insert Post payload (görsel seçiliyse metin alanı boş bırakılabilir)
       const postPayload: any = {
         author_id: user.id,
-        content: newPostContent.trim(),
+        content: trimmedContent || (uploadedMediaUrl ? '' : pollQuestion.trim()),
         media_url: uploadedMediaUrl,
         is_anonymous: isAnonymous === true,
-        hashtags: extractedHashtags
+        hashtags: extractedHashtags,
       };
 
       if (postCategory && postCategory !== 'Genel') {
@@ -501,6 +512,7 @@ function FeedContent() {
       setPostCategory('Genel');
       setMediaFile(null);
       setMediaPreview(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       setIsAnonymous(false);
       setPollEnabled(false);
       setPollQuestion('');
@@ -946,7 +958,11 @@ function FeedContent() {
                 </Avatar>
                 <div className="flex-1 space-y-3">
                   <Textarea 
-                    placeholder="Neler düşünüyorsun? (#etiket ekleyebilirsin)"
+                    placeholder={
+                      mediaFile
+                        ? 'Görsel için açıklama ekleyebilirsin (isteğe bağlı, #etiket)...'
+                        : 'Neler düşünüyorsun? (#etiket ekleyebilirsin)'
+                    }
                     className="resize-none min-h-[100px] bg-muted/30 focus-visible:ring-primary/20 rounded-xl text-base sm:text-sm"
                     value={newPostContent}
                     onChange={(e) => setNewPostContent(e.target.value)}
@@ -1131,9 +1147,11 @@ function FeedContent() {
                     </div>
 
                     {/* Post Content */}
-                    <div className="whitespace-pre-wrap break-words text-[15px] mb-3 text-foreground/90 leading-relaxed">
-                      {formatContentWithHashtags(post.content)}
-                    </div>
+                    {post.content?.trim() && (
+                      <div className="whitespace-pre-wrap break-words text-[15px] mb-3 text-foreground/90 leading-relaxed">
+                        {formatContentWithHashtags(post.content)}
+                      </div>
+                    )}
 
                     {/* Post Media */}
                     {post.media_url && (

@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { login } from '@/app/actions';
 
-export default async function LoginPage(props: { searchParams: Promise<{ message: string, error: string }> }) {
+export default async function LoginPage(props: { searchParams: Promise<{ message?: string; error?: string }> }) {
   const searchParams = await props.searchParams;
   const { message, error } = searchParams;
 
@@ -22,15 +22,23 @@ export default async function LoginPage(props: { searchParams: Promise<{ message
           <form action={login} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">E-posta</Label>
-              <Input id="email" name="email" type="email" placeholder="m@example.com" required />
+              <Input id="email" name="email" type="email" placeholder="m@example.com" className="text-base sm:text-sm" required />
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">Şifre</Label>
-              <Input id="password" name="password" type="password" required />
+              <Input id="password" name="password" type="password" className="text-base sm:text-sm" required />
+              <div className="flex justify-end pt-0.5">
+                <Link
+                  href="/forgot-password"
+                  className="text-sm text-muted-foreground underline-offset-4 hover:text-primary hover:underline"
+                >
+                  Şifremi Unuttum
+                </Link>
+              </div>
             </div>
             {error && <p className="text-sm text-red-500">{error}</p>}
             {message && <p className="text-sm text-green-500">{message}</p>}
-            <Button className="w-full" type="submit">Giriş Yap</Button>
+            <Button className="w-full min-h-11 sm:min-h-10" type="submit">Giriş Yap</Button>
           </form>
         </CardContent>
         <CardFooter className="flex flex-col gap-2 text-center text-sm text-muted-foreground">

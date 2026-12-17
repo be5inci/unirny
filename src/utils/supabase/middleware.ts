@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-const PUBLIC_BYPASS_PREFIXES = ['/about', '/legal']
+const PUBLIC_BYPASS_PREFIXES = ['/about', '/legal', '/auth/callback']
 const PROTECTED_ROUTES = ['/profile', '/projects/manage', '/groups']
 
 export async function updateSession(request: NextRequest) {

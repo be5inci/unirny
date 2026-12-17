@@ -255,7 +255,17 @@ export default function ProfilePage() {
             {posts.length > 0 ? posts.map(post => (
               <Card key={post.id} className="hover:border-primary/50 transition-colors">
                 <CardContent className="p-4 flex flex-col gap-3">
-                  <p className="text-sm">{post.content}</p>
+                  {post.content?.trim() && (
+                    <p className="text-sm break-words">{post.content}</p>
+                  )}
+                  {post.media_url && (
+                    <img
+                      src={post.media_url}
+                      alt="Gönderi görseli"
+                      className="max-h-48 w-fit rounded-lg border object-contain"
+                      loading="lazy"
+                    />
+                  )}
                   <div className="flex items-center gap-4 text-xs text-muted-foreground">
                     <span>{new Date(post.created_at).toLocaleDateString('tr-TR')}</span>
                     <span className="flex items-center gap-1"><Heart className="w-3.5 h-3.5" /> {post.likes_count || 0}</span>

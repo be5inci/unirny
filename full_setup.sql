@@ -807,7 +807,7 @@ $$;
 CREATE TABLE IF NOT EXISTS public.posts (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
   author_id uuid REFERENCES public.profiles(id) ON DELETE CASCADE,
-  content text NOT NULL CHECK (char_length(content) > 0 AND char_length(content) <= 500),
+  content text DEFAULT '',
   media_url text,
   is_anonymous boolean DEFAULT false,
   hashtags text[] DEFAULT '{}',
@@ -820,6 +820,22 @@ ALTER TABLE public.posts
   ADD COLUMN IF NOT EXISTS is_anonymous boolean DEFAULT false,
   ADD COLUMN IF NOT EXISTS hashtags text[] DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS category text DEFAULT 'Genel';
+
+ALTER TABLE public.posts
+  ALTER COLUMN content DROP NOT NULL,
+  ALTER COLUMN content SET DEFAULT '';
+
+ALTER TABLE public.posts
+  DROP CONSTRAINT IF EXISTS posts_content_check;
+
+ALTER TABLE public.posts
+  ADD CONSTRAINT posts_content_check CHECK (
+    char_length(COALESCE(content, '')) <= 500
+    AND (
+      char_length(trim(COALESCE(content, ''))) > 0
+      OR (media_url IS NOT NULL AND char_length(trim(media_url)) > 0)
+    )
+  );
 
 CREATE TABLE IF NOT EXISTS public.post_likes (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
