@@ -30,6 +30,7 @@ let navAuthCache: CachedNavAuth = {
 const DESKTOP_LINKS = [
   { href: '/', label: 'Ana Sayfa' },
   { href: '/feed', label: 'Akış' },
+  { href: '/forum', label: 'Forum' },
   { href: '/events', label: 'Etkinlikler' },
   { href: '/about', label: 'Hakkımızda' },
   { href: '/projects', label: 'Projeler' },

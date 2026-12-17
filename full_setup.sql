@@ -1807,6 +1807,227 @@ BEGIN
   END LOOP;
 END $$;
 
+-- ----------------------------------------------------------------------------
+-- 18. FORUM MODÜLÜ (FORUMS, THREADS, REPLIES, LIKES, BOOKMARKS & STORAGE)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.forums (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  name text NOT NULL,
+  slug text UNIQUE,
+  description text,
+  created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.forum_threads (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  forum_id uuid NOT NULL REFERENCES public.forums(id) ON DELETE CASCADE,
+  author_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  title text NOT NULL,
+  content text NOT NULL,
+  image_url text,
+  file_url text,
+  file_name text,
+  is_anonymous boolean NOT NULL DEFAULT false,
+  is_pinned boolean NOT NULL DEFAULT false,
+  is_locked boolean NOT NULL DEFAULT false,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.forum_replies (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
+  author_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  parent_id uuid REFERENCES public.forum_replies(id) ON DELETE CASCADE,
+  content text NOT NULL,
+  is_anonymous boolean NOT NULL DEFAULT false,
+  created_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.forum_likes (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz DEFAULT now(),
+  UNIQUE (thread_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.forum_bookmarks (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz DEFAULT now(),
+  UNIQUE (thread_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_forum_threads_forum_id ON public.forum_threads(forum_id);
+CREATE INDEX IF NOT EXISTS idx_forum_threads_pinned_created ON public.forum_threads(is_pinned DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_forum_replies_thread_id ON public.forum_replies(thread_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_forum_replies_parent_id ON public.forum_replies(parent_id);
+CREATE INDEX IF NOT EXISTS idx_forum_likes_thread_id ON public.forum_likes(thread_id);
+CREATE INDEX IF NOT EXISTS idx_forum_bookmarks_user_id ON public.forum_bookmarks(user_id);
+
+ALTER TABLE public.forums ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.forum_threads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.forum_replies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.forum_likes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.forum_bookmarks ENABLE ROW LEVEL SECURITY;
+
+-- forums RLS
+DROP POLICY IF EXISTS "Herkes forumları okuyabilir" ON public.forums;
+CREATE POLICY "Herkes forumları okuyabilir" ON public.forums
+FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Giriş yapanlar forum oluşturabilir" ON public.forums;
+CREATE POLICY "Giriş yapanlar forum oluşturabilir" ON public.forums
+FOR INSERT TO authenticated
+WITH CHECK (auth.uid() IS NOT NULL AND (created_by IS NULL OR created_by = auth.uid()));
+
+DROP POLICY IF EXISTS "Admin forumları güncelleyebilir" ON public.forums;
+CREATE POLICY "Admin forumları güncelleyebilir" ON public.forums
+FOR UPDATE TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role = 'admin'
+  )
+);
+
+DROP POLICY IF EXISTS "Admin forumları silebilir" ON public.forums;
+CREATE POLICY "Admin forumları silebilir" ON public.forums
+FOR DELETE TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role = 'admin'
+  )
+);
+
+-- forum_threads RLS
+DROP POLICY IF EXISTS "Herkes forum konularını okuyabilir" ON public.forum_threads;
+CREATE POLICY "Herkes forum konularını okuyabilir" ON public.forum_threads
+FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Giriş yapanlar konu açabilir" ON public.forum_threads;
+CREATE POLICY "Giriş yapanlar konu açabilir" ON public.forum_threads
+FOR INSERT TO authenticated
+WITH CHECK (auth.uid() = author_id);
+
+DROP POLICY IF EXISTS "Admin konuları güncelleyebilir (pin/lock)" ON public.forum_threads;
+CREATE POLICY "Admin konuları güncelleyebilir (pin/lock)" ON public.forum_threads
+FOR UPDATE TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role = 'admin'
+  )
+)
+WITH CHECK (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role = 'admin'
+  )
+);
+
+DROP POLICY IF EXISTS "Yazar veya admin konuyu silebilir" ON public.forum_threads;
+CREATE POLICY "Yazar veya admin konuyu silebilir" ON public.forum_threads
+FOR DELETE TO authenticated
+USING (
+  auth.uid() = author_id
+  OR EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role = 'admin'
+  )
+);
+
+-- forum_replies RLS
+DROP POLICY IF EXISTS "Herkes forum yanıtlarını okuyabilir" ON public.forum_replies;
+CREATE POLICY "Herkes forum yanıtlarını okuyabilir" ON public.forum_replies
+FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Giriş yapanlar kilitli olmayan konulara yanıt yazabilir" ON public.forum_replies;
+CREATE POLICY "Giriş yapanlar kilitli olmayan konulara yanıt yazabilir" ON public.forum_replies
+FOR INSERT TO authenticated
+WITH CHECK (
+  auth.uid() = author_id
+  AND EXISTS (
+    SELECT 1 FROM public.forum_threads
+    WHERE id = thread_id AND is_locked = false
+  )
+);
+
+DROP POLICY IF EXISTS "Yazar veya admin yanıtı silebilir" ON public.forum_replies;
+CREATE POLICY "Yazar veya admin yanıtı silebilir" ON public.forum_replies
+FOR DELETE TO authenticated
+USING (
+  auth.uid() = author_id
+  OR EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role = 'admin'
+  )
+);
+
+-- forum_likes RLS
+DROP POLICY IF EXISTS "Herkes forum beğenilerini görebilir" ON public.forum_likes;
+CREATE POLICY "Herkes forum beğenilerini görebilir" ON public.forum_likes
+FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Giriş yapanlar beğeni ekleyebilir" ON public.forum_likes;
+CREATE POLICY "Giriş yapanlar beğeni ekleyebilir" ON public.forum_likes
+FOR INSERT TO authenticated
+WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Kullanıcı kendi beğenisini kaldırabilir" ON public.forum_likes;
+CREATE POLICY "Kullanıcı kendi beğenisini kaldırabilir" ON public.forum_likes
+FOR DELETE TO authenticated
+USING (auth.uid() = user_id);
+
+-- forum_bookmarks RLS
+DROP POLICY IF EXISTS "Kullanıcı kendi kaydettiklerini görebilir" ON public.forum_bookmarks;
+CREATE POLICY "Kullanıcı kendi kaydettiklerini görebilir" ON public.forum_bookmarks
+FOR SELECT TO authenticated
+USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Giriş yapanlar konu kaydedebilir" ON public.forum_bookmarks;
+CREATE POLICY "Giriş yapanlar konu kaydedebilir" ON public.forum_bookmarks
+FOR INSERT TO authenticated
+WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Kullanıcı kendi kaydını kaldırabilir" ON public.forum_bookmarks;
+CREATE POLICY "Kullanıcı kendi kaydını kaldırabilir" ON public.forum_bookmarks
+FOR DELETE TO authenticated
+USING (auth.uid() = user_id);
+
+-- forum-uploads Storage Bucket & RLS
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('forum-uploads', 'forum-uploads', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public can view forum-uploads" ON storage.objects;
+CREATE POLICY "Public can view forum-uploads" ON storage.objects
+FOR SELECT TO public
+USING (bucket_id = 'forum-uploads');
+
+DROP POLICY IF EXISTS "Authenticated users can upload to forum-uploads" ON storage.objects;
+CREATE POLICY "Authenticated users can upload to forum-uploads" ON storage.objects
+FOR INSERT TO authenticated
+WITH CHECK (bucket_id = 'forum-uploads');
+
+DROP POLICY IF EXISTS "Owner or admin can delete forum-uploads" ON storage.objects;
+CREATE POLICY "Owner or admin can delete forum-uploads" ON storage.objects
+FOR DELETE TO authenticated
+USING (
+  bucket_id = 'forum-uploads'
+  AND (
+    auth.uid() = owner
+    OR EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE id = auth.uid() AND platform_role = 'admin'
+    )
+  )
+);
+
 -- ============================================================================
 -- NOT: İlk kullanıcıyı süper yönetici yapmak için kullanıcı kayıt olduktan
 -- sonra aşağıdaki komutu kendi UUID veya e-posta adresinizle çalıştırın:

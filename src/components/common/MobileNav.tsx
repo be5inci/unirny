@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  MessagesSquare,
   ShieldAlert,
   Store,
   User,
@@ -35,6 +36,7 @@ type MobileNavProps = {
 const NAV_LINKS = [
   { href: '/', label: 'Ana Sayfa', icon: Home },
   { href: '/feed', label: 'Akış', icon: MessageSquare },
+  { href: '/forum', label: 'Forum', icon: MessagesSquare },
   { href: '/events', label: 'Etkinlikler', icon: Calendar },
   { href: '/projects', label: 'Projeler', icon: FolderKanban },
   { href: '/matching', label: 'Keşfet', icon: Compass },
