@@ -14,6 +14,7 @@ const DirectMessageModal = dynamic(
   { ssr: false }
 );
 import { createClient } from "@/utils/supabase/client";
+import { getInitials } from "@/lib/avatar";
 import { notFound, useParams } from "next/navigation";
 
 export default function PublicProfilePage() {
@@ -108,8 +109,16 @@ export default function PublicProfilePage() {
           <div className="flex flex-col md:flex-row items-center md:items-start gap-6">
             <div className="relative">
               <Avatar className="w-32 h-32 border-4 border-background shadow-lg bg-background">
-                <AvatarImage src={user?.avatar || `https://ui-avatars.com/api/?name=${user?.name || 'A'}&size=256&background=random`} />
-                <AvatarFallback>{user?.name?.[0]}</AvatarFallback>
+                {(user?.avatar_url || user?.avatar) && (
+                  <AvatarImage
+                    src={user.avatar_url || user.avatar}
+                    alt={user?.name || 'Kullanıcı profili'}
+                    className="object-cover"
+                  />
+                )}
+                <AvatarFallback className="bg-primary/12 text-3xl font-bold tracking-tight text-primary">
+                  {getInitials(user?.name, user?.email)}
+                </AvatarFallback>
               </Avatar>
             </div>
             

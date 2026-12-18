@@ -26,6 +26,7 @@ import {
 import { toast } from 'sonner';
 import { openCommandMenu } from '@/components/common/CommandMenu';
 import { triggerHaptic } from '@/lib/confetti';
+import { AVATAR_UPDATED_EVENT, getInitials } from '@/lib/avatar';
 
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -46,6 +47,8 @@ import { ThemeToggle } from '@/components/theme-toggle';
 type CachedNavAuth = {
   userId: string | null;
   email: string | null;
+  name: string | null;
+  avatarUrl: string | null;
   isAdmin: boolean;
   loaded: boolean;
 };
@@ -60,6 +63,8 @@ type NavLinkItem = {
 let navAuthCache: CachedNavAuth = {
   userId: null,
   email: null,
+  name: null,
+  avatarUrl: null,
   isAdmin: false,
   loaded: false,
 };
@@ -193,15 +198,24 @@ export function Navbar() {
 
       const sessionUser = session?.user ?? null;
       if (!sessionUser) {
-        navAuthCache = { userId: null, email: null, isAdmin: false, loaded: true };
+        navAuthCache = {
+          userId: null,
+          email: null,
+          name: null,
+          avatarUrl: null,
+          isAdmin: false,
+          loaded: true,
+        };
         if (active) setAuthState(navAuthCache);
         return;
       }
 
-      // Kullanıcıyı anında göster, rol kontrolünü bloklamadan arka planda tamamla
+      // Kullanıcıyı anında göster, profil/rol/avatar kontrolünü bloklamadan arka planda tamamla
       const quickState: CachedNavAuth = {
         userId: sessionUser.id,
         email: sessionUser.email ?? null,
+        name: navAuthCache.userId === sessionUser.id ? navAuthCache.name : null,
+        avatarUrl: navAuthCache.userId === sessionUser.id ? navAuthCache.avatarUrl : null,
         isAdmin: navAuthCache.userId === sessionUser.id ? navAuthCache.isAdmin : false,
         loaded: true,
       };
@@ -210,7 +224,7 @@ export function Navbar() {
 
       const { data: profile } = await supabase
         .from('profiles')
-        .select('platform_role')
+        .select('platform_role, name, avatar_url')
         .eq('id', sessionUser.id)
         .maybeSingle();
 
@@ -220,6 +234,8 @@ export function Navbar() {
       navAuthCache = {
         userId: sessionUser.id,
         email: sessionUser.email ?? null,
+        name: profile?.name ?? null,
+        avatarUrl: profile?.avatar_url ?? null,
         isAdmin,
         loaded: true,
       };
@@ -232,22 +248,49 @@ export function Navbar() {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || !session?.user) {
-        navAuthCache = { userId: null, email: null, isAdmin: false, loaded: true };
+        navAuthCache = {
+          userId: null,
+          email: null,
+          name: null,
+          avatarUrl: null,
+          isAdmin: false,
+          loaded: true,
+        };
         if (active) setAuthState(navAuthCache);
       } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
         void syncAuth(true);
       }
     });
 
+    const handleAvatarUpdated = (event: Event) => {
+      const customEvent = event as CustomEvent<{ avatarUrl: string | null }>;
+      if (!navAuthCache.userId) return;
+      navAuthCache = {
+        ...navAuthCache,
+        avatarUrl: customEvent.detail?.avatarUrl ?? null,
+      };
+      if (active) setAuthState(navAuthCache);
+    };
+
+    window.addEventListener(AVATAR_UPDATED_EVENT, handleAvatarUpdated);
+
     return () => {
       active = false;
       subscription.unsubscribe();
+      window.removeEventListener(AVATAR_UPDATED_EVENT, handleAvatarUpdated);
     };
   }, []);
 
   const handleSignOut = async () => {
     const supabase = createClient();
-    navAuthCache = { userId: null, email: null, isAdmin: false, loaded: true };
+    navAuthCache = {
+      userId: null,
+      email: null,
+      name: null,
+      avatarUrl: null,
+      isAdmin: false,
+      loaded: true,
+    };
     setAuthState(navAuthCache);
     await supabase.auth.signOut();
     router.push('/login');
@@ -485,12 +528,17 @@ export function Navbar() {
             <>
               <NotificationBell userId={authState.userId} />
               <Link href="/profile" prefetch={true} aria-label="Profilim" className="shrink-0">
-                <Avatar className="h-8 w-8">
-                  <AvatarImage
-                    src={`https://ui-avatars.com/api/?name=${encodeURIComponent(authState.email || 'U')}`}
-                    alt="User"
-                  />
-                  <AvatarFallback>U</AvatarFallback>
+                <Avatar className="h-8 w-8 ring-1 ring-black/10 dark:ring-white/15 transition-transform duration-150 hover:scale-105 active:scale-95">
+                  {authState.avatarUrl && (
+                    <AvatarImage
+                      src={authState.avatarUrl}
+                      alt={authState.name || 'Profilim'}
+                      className="object-cover"
+                    />
+                  )}
+                  <AvatarFallback className="bg-primary/12 text-xs font-semibold text-primary">
+                    {getInitials(authState.name, authState.email)}
+                  </AvatarFallback>
                 </Avatar>
               </Link>
               <Button

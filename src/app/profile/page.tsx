@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,8 +10,10 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { User, BookOpen, Edit, MapPin, GraduationCap, Star, Award, Heart, MessageSquare, DownloadIcon, Bookmark, KeyRound, ShieldCheck } from "lucide-react";
+import { User, BookOpen, Edit, MapPin, GraduationCap, Star, Award, Heart, MessageSquare, DownloadIcon, Bookmark, KeyRound, ShieldCheck, Camera, Loader2, Trash2 } from "lucide-react";
 import { GroupedCard, GroupedRow } from "@/components/ui/grouped-list";
+import { emitAvatarUpdated, extractAvatarStoragePath, getInitials } from "@/lib/avatar";
+import { triggerHaptic } from "@/lib/confetti";
 import Link from "next/link";
 import { createClient } from "@/utils/supabase/client";
 import { toast } from 'sonner';
@@ -34,6 +36,9 @@ export default function ProfilePage() {
   const [homeworks, setHomeworks] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [projects, setProjects] = useState<any[]>([]);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     async function fetchProfile() {
@@ -128,6 +133,110 @@ export default function ProfilePage() {
     }
   };
 
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !authUser) return;
+
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      toast.error('Yalnızca PNG, JPEG veya WebP formatında fotoğraf yükleyebilirsiniz.');
+      e.target.value = '';
+      return;
+    }
+
+    const maxSizeBytes = 2 * 1024 * 1024; // 2 MB
+    if (file.size > maxSizeBytes) {
+      toast.error('Profil fotoğrafı en fazla 2 MB olabilir.');
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingAvatar(true);
+    try {
+      const extMap: Record<string, string> = {
+        'image/png': 'png',
+        'image/jpeg': 'jpg',
+        'image/webp': 'webp',
+      };
+      const ext = extMap[file.type] || file.name.split('.').pop()?.toLowerCase() || 'jpg';
+      const filePath = `${authUser.id}/avatar-${Date.now()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, file, {
+          cacheControl: '3600',
+          upsert: true,
+        });
+
+      if (uploadError) {
+        toast.error('Fotoğraf yüklenemedi: ' + uploadError.message);
+        return;
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from('avatars')
+        .getPublicUrl(filePath);
+      const newAvatarUrl = publicUrlData.publicUrl;
+
+      const { error: updateError } = await supabase
+        .from('profiles')
+        .update({ avatar_url: newAvatarUrl })
+        .eq('id', authUser.id);
+
+      if (updateError) {
+        toast.error('Profil fotoğrafı kaydedilemedi: ' + updateError.message);
+        return;
+      }
+
+      // Eski avatar dosyasını (varsa ve kullanıcı klasöründeyse) arka planda temizle
+      const oldStoragePath = extractAvatarStoragePath(user?.avatar_url);
+      if (oldStoragePath && oldStoragePath.startsWith(`${authUser.id}/`) && oldStoragePath !== filePath) {
+        void supabase.storage.from('avatars').remove([oldStoragePath]);
+      }
+
+      setUser((prev: any) => (prev ? { ...prev, avatar_url: newAvatarUrl } : prev));
+      emitAvatarUpdated(newAvatarUrl);
+      triggerHaptic(10);
+      toast.success('Profil fotoğrafı güncellendi');
+    } catch {
+      toast.error('Fotoğraf yüklenirken beklenmeyen bir hata oluştu.');
+    } finally {
+      setUploadingAvatar(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!authUser || !user?.avatar_url) return;
+    setRemovingAvatar(true);
+    try {
+      const oldStoragePath = extractAvatarStoragePath(user.avatar_url);
+
+      const { error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: null })
+        .eq('id', authUser.id);
+
+      if (error) {
+        toast.error('Fotoğraf kaldırılamadı: ' + error.message);
+        return;
+      }
+
+      if (oldStoragePath && oldStoragePath.startsWith(`${authUser.id}/`)) {
+        void supabase.storage.from('avatars').remove([oldStoragePath]);
+      }
+
+      setUser((prev: any) => (prev ? { ...prev, avatar_url: null } : prev));
+      emitAvatarUpdated(null);
+      triggerHaptic(8);
+      toast.success('Profil fotoğrafı kaldırıldı');
+    } catch {
+      toast.error('Fotoğraf kaldırılırken bir hata oluştu.');
+    } finally {
+      setRemovingAvatar(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="container max-w-5xl mx-auto py-8 px-4 space-y-6">
@@ -177,11 +286,82 @@ export default function ProfilePage() {
         
         <CardContent className="pt-16 pb-6 relative z-10">
           <div className="flex flex-col md:flex-row items-center md:items-start gap-6">
-            <div className="relative">
-              <Avatar className="w-32 h-32 border-4 border-background shadow-lg bg-background">
-                <AvatarImage src={user?.avatar || `https://ui-avatars.com/api/?name=${user?.name || 'A'}&size=256&background=random`} />
-                <AvatarFallback>{user?.name?.[0]}</AvatarFallback>
-              </Avatar>
+            <div className="flex flex-col items-center gap-2.5 shrink-0">
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleAvatarFileChange}
+                className="hidden"
+                disabled={uploadingAvatar || removingAvatar}
+              />
+              <div className="relative group/avatar">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={uploadingAvatar || removingAvatar}
+                  aria-label="Profil fotoğrafını değiştir"
+                  className="relative block rounded-full cursor-pointer transition-transform duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <Avatar className="w-32 h-32 border-4 border-background shadow-lg bg-background">
+                    {user?.avatar_url && (
+                      <AvatarImage
+                        src={user.avatar_url}
+                        alt={user?.name || 'Profil fotoğrafı'}
+                        className="object-cover"
+                      />
+                    )}
+                    <AvatarFallback className="bg-primary/12 text-3xl font-bold tracking-tight text-primary">
+                      {getInitials(user?.name, user?.email || authUser?.email)}
+                    </AvatarFallback>
+                  </Avatar>
+
+                  {/* Hover / Yükleme Katmanı */}
+                  <span
+                    className={`absolute inset-1 flex items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-[1px] transition-opacity duration-150 ${
+                      uploadingAvatar || removingAvatar
+                        ? 'opacity-100'
+                        : 'opacity-0 group-hover/avatar:opacity-100'
+                    }`}
+                  >
+                    {uploadingAvatar || removingAvatar ? (
+                      <Loader2 className="h-7 w-7 animate-spin" />
+                    ) : (
+                      <Camera className="h-7 w-7" />
+                    )}
+                  </span>
+                </button>
+
+                {/* Sağ Alt Kamera Butonu */}
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={uploadingAvatar || removingAvatar}
+                  title="Fotoğrafı değiştir (PNG, JPEG, WebP - maks. 2 MB)"
+                  aria-label="Fotoğraf yükle veya değiştir"
+                  className="absolute right-1 bottom-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground shadow-md transition-all duration-150 hover:bg-primary/90 active:scale-90 disabled:opacity-60"
+                >
+                  {uploadingAvatar ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Camera className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+
+              {user?.avatar_url && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={handleRemoveAvatar}
+                  disabled={uploadingAvatar || removingAvatar}
+                  className="gap-1 text-xs text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  <span>{removingAvatar ? 'Kaldırılıyor...' : 'Fotoğrafı Kaldır'}</span>
+                </Button>
+              )}
             </div>
             
             <div className="flex-1 text-center md:text-left mt-2 md:mt-4 space-y-2">

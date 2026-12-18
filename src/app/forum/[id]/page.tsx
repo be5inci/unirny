@@ -58,6 +58,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
+import { getInitials } from '@/lib/avatar';
 import {
   buildReplyTree,
   formatFullDateTime,
@@ -617,14 +618,16 @@ export default function ForumThreadDetailPage() {
                 </div>
               ) : (
                 <Avatar className="h-7 w-7 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
-                  <AvatarImage
-                    src={
-                      reply.author?.avatar_url ||
-                      `https://ui-avatars.com/api/?name=${encodeURIComponent(replyAuthorName)}`
-                    }
-                    alt={replyAuthorName}
-                  />
-                  <AvatarFallback>{replyAuthorName.charAt(0).toUpperCase()}</AvatarFallback>
+                  {reply.author?.avatar_url && (
+                    <AvatarImage
+                      src={reply.author.avatar_url}
+                      alt={replyAuthorName}
+                      className="object-cover"
+                    />
+                  )}
+                  <AvatarFallback className="bg-primary/12 text-[11px] font-semibold text-primary">
+                    {getInitials(replyAuthorName)}
+                  </AvatarFallback>
                 </Avatar>
               )}
 
@@ -856,14 +859,16 @@ export default function ForumThreadDetailPage() {
                 </div>
               ) : (
                 <Avatar className="h-10 w-10 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
-                  <AvatarImage
-                    src={
-                      thread.author?.avatar_url ||
-                      `https://ui-avatars.com/api/?name=${encodeURIComponent(threadAuthorName)}`
-                    }
-                    alt={threadAuthorName}
-                  />
-                  <AvatarFallback>{threadAuthorName.charAt(0).toUpperCase()}</AvatarFallback>
+                  {thread.author?.avatar_url && (
+                    <AvatarImage
+                      src={thread.author.avatar_url}
+                      alt={threadAuthorName}
+                      className="object-cover"
+                    />
+                  )}
+                  <AvatarFallback className="bg-primary/12 text-sm font-semibold text-primary">
+                    {getInitials(threadAuthorName)}
+                  </AvatarFallback>
                 </Avatar>
               )}
 

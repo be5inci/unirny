@@ -66,6 +66,7 @@ import {
 import { ImageLightbox } from '@/components/forum/ImageLightbox';
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
+import { getInitials } from '@/lib/avatar';
 import {
   formatFullDateTime,
   formatRelativeTime,
@@ -1088,14 +1089,16 @@ function ForumPageContent() {
                             </div>
                           ) : (
                             <Avatar className="h-8 w-8 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
-                              <AvatarImage
-                                src={
-                                  thread.author?.avatar_url ||
-                                  `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}`
-                                }
-                                alt={authorName}
-                              />
-                              <AvatarFallback>{authorName.charAt(0).toUpperCase()}</AvatarFallback>
+                              {thread.author?.avatar_url && (
+                                <AvatarImage
+                                  src={thread.author.avatar_url}
+                                  alt={authorName}
+                                  className="object-cover"
+                                />
+                              )}
+                              <AvatarFallback className="bg-primary/12 text-xs font-semibold text-primary">
+                                {getInitials(authorName)}
+                              </AvatarFallback>
                             </Avatar>
                           )}
 
