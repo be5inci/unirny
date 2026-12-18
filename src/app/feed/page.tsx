@@ -1331,8 +1331,7 @@ function FeedContent() {
                                   </Link>
                                 ) : (
                                   <Avatar className="w-7 h-7 shrink-0">
-                                    <AvatarImage src={comment.author?.avatar_url || comment.author?.avatar || `https://ui-avatars.com/api/?name=${comment.author?.name || 'A'}`} />
-                                    <AvatarFallback>C</AvatarFallback>
+                                    <AvatarFallback>?</AvatarFallback>
                                   </Avatar>
                                 )}
                                 <div className="bg-muted/50 rounded-xl p-2.5 px-3 text-xs sm:text-sm flex-1 min-w-0">
@@ -1345,7 +1344,7 @@ function FeedContent() {
                                         {comment.author?.name || 'Üye'}
                                       </Link>
                                     ) : (
-                                      <span className="truncate">{comment.author?.name || 'Anonim'}</span>
+                                      <span className="truncate">Anonim</span>
                                     )}
                                     <span className="text-[11px] text-muted-foreground font-normal shrink-0">{timeAgo(comment.created_at)}</span>
                                   </div>

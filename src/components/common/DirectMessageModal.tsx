@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Send, Loader2, Maximize2, User } from "lucide-react";
+import { getInitials } from "@/lib/avatar";
 
 import {
   Dialog,
@@ -24,9 +26,11 @@ interface DirectMessageModalProps {
   targetUser: {
     id: string;
     name: string;
-    avatar?: string;
+    avatar_url?: string | null;
+    avatar?: string | null;
     major?: string;
     university?: string;
+    is_anonymous?: boolean;
   } | null;
   initialSessionId?: string | null;
 }
@@ -286,27 +290,55 @@ export function DirectMessageModal({
       <DialogContent className="max-w-[95vw] sm:max-w-xl p-0 overflow-hidden flex flex-col h-[85vh] sm:h-[600px] max-h-[88vh]">
         {/* Modal Header */}
         <DialogHeader className="p-4 border-b bg-card/60 backdrop-blur flex flex-row items-center justify-between space-y-0">
-          <div className="flex items-center gap-3">
-            <Avatar className="w-10 h-10 border">
-              <AvatarImage src={targetUser?.avatar} />
-              <AvatarFallback>
-                {targetUser?.name ? targetUser.name[0] : <User className="w-5 h-5" />}
-              </AvatarFallback>
-            </Avatar>
-            <div>
-              <DialogTitle className="text-base font-semibold flex items-center gap-2">
-                {targetUser?.name || "Kullanıcı"}
-                {targetUser?.major && (
-                  <Badge variant="outline" className="text-xs font-normal">
-                    {targetUser.major}
-                  </Badge>
+          {targetUser?.id && !targetUser.is_anonymous ? (
+            <Link
+              href={`/users/${targetUser.id}`}
+              onClick={onClose}
+              className="group flex items-center gap-3 min-w-0"
+            >
+              <Avatar className="w-10 h-10 border shrink-0 transition-transform group-hover:scale-105">
+                {(targetUser.avatar_url || targetUser.avatar) && (
+                  <AvatarImage
+                    src={targetUser.avatar_url || targetUser.avatar || undefined}
+                    alt={targetUser.name || "Kullanıcı"}
+                    className="object-cover"
+                  />
                 )}
-              </DialogTitle>
-              <DialogDescription className="text-xs text-muted-foreground">
-                {targetUser?.university || "Özel Mesajlaşma"}
-              </DialogDescription>
+                <AvatarFallback>
+                  {targetUser.name ? getInitials(targetUser.name) : <User className="w-5 h-5" />}
+                </AvatarFallback>
+              </Avatar>
+              <div className="min-w-0">
+                <DialogTitle className="text-base font-semibold flex items-center gap-2 group-hover:text-primary transition-colors">
+                  <span className="truncate">{targetUser.name || "Kullanıcı"}</span>
+                  {targetUser.major && (
+                    <Badge variant="outline" className="text-xs font-normal shrink-0">
+                      {targetUser.major}
+                    </Badge>
+                  )}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground truncate">
+                  {targetUser.university || "Özel Mesajlaşma"}
+                </DialogDescription>
+              </div>
+            </Link>
+          ) : (
+            <div className="flex items-center gap-3">
+              <Avatar className="w-10 h-10 border">
+                <AvatarFallback>
+                  <User className="w-5 h-5" />
+                </AvatarFallback>
+              </Avatar>
+              <div>
+                <DialogTitle className="text-base font-semibold">
+                  {targetUser?.is_anonymous ? "Anonim" : targetUser?.name || "Kullanıcı"}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground">
+                  Özel Mesajlaşma
+                </DialogDescription>
+              </div>
             </div>
-          </div>
+          )}
 
           {sessionId && (
             <Button

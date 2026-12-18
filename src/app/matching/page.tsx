@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { Loader2, UserRound } from 'lucide-react';
+import { getInitials } from '@/lib/avatar';
 
 import dynamic from 'next/dynamic';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -57,7 +59,7 @@ export default function MatchingPage() {
   const [isSubmittingMeetup, setIsSubmittingMeetup] = useState(false);
   const [selectedDmUser, setSelectedDmUser] = useState<any>(null);
   const [isDmModalOpen, setIsDmModalOpen] = useState(false);
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   const form = useForm<MeetupFormValues>({
     resolver: zodResolver(meetupSchema),
@@ -99,7 +101,10 @@ export default function MatchingPage() {
     if (mError) console.error("Meetups fetch error:", mError);
     if (mData) {
       const creatorIds = Array.from(new Set(mData.map(m => m.creator_id).filter(Boolean)));
-      const { data: profilesData } = await supabase.from('profiles').select('id, name').in('id', creatorIds);
+      const { data: profilesData } =
+        creatorIds.length > 0
+          ? await supabase.from('profiles').select('id, name, avatar_url, avatar').in('id', creatorIds)
+          : { data: [] as any[] };
       
       const profileMap = new Map();
       if (profilesData) {
@@ -239,49 +244,104 @@ export default function MatchingPage() {
             <p>Eşleşme bulunamadı.</p>
           ) : (
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {profiles.map((profile) => (
-                <Card key={profile.id} className="flex flex-col">
-                  <CardHeader className="flex flex-row items-center gap-4 pb-2">
-                    <Avatar className="h-16 w-16">
-                      <AvatarImage src={profile.avatar || `https://ui-avatars.com/api/?name=${profile.name}`} alt={profile.name} />
-                      <AvatarFallback>{profile.name?.charAt(0)}</AvatarFallback>
-                    </Avatar>
-                    <div>
-                      <CardTitle className="text-xl">{profile.name}</CardTitle>
-                      <CardDescription>{profile.major}</CardDescription>
-                      <CardDescription className="text-xs">{profile.university}</CardDescription>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="flex-1 pt-4">
-                    <div className="flex items-center gap-2 mb-4">
-                      <Badge variant="outline">{profile.city}</Badge>
-                      <Badge variant="secondary">{profile.purpose}</Badge>
-                    </div>
-                    <div className="space-y-2">
-                      <p className="text-sm font-semibold">İlgi Alanları:</p>
-                      <div className="flex flex-wrap gap-2">
-                        {profile.interests?.map((interest: string) => (
-                          <Badge key={interest} variant="outline" className="bg-primary/5">
-                            {interest}
-                          </Badge>
-                        ))}
+              {profiles.map((profile) => {
+                const isAnon = profile.is_anonymous === true || !profile.id;
+                const displayName = isAnon ? 'Anonim' : profile.name || 'Unirny Üyesi';
+                const avatarSrc = isAnon ? null : profile.avatar_url || profile.avatar || null;
+
+                const cardBody = (
+                  <>
+                    <CardHeader className="flex flex-row items-center gap-4 pb-2">
+                      {isAnon ? (
+                        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                          <UserRound className="h-7 w-7" aria-hidden="true" />
+                        </div>
+                      ) : (
+                        <Avatar className="h-16 w-16 shrink-0 ring-1 ring-black/8 dark:ring-white/10 transition-transform group-hover:scale-105">
+                          {avatarSrc && (
+                            <AvatarImage src={avatarSrc} alt={displayName} className="object-cover" />
+                          )}
+                          <AvatarFallback className="bg-primary/12 text-lg font-bold text-primary">
+                            {getInitials(profile.name, profile.email)}
+                          </AvatarFallback>
+                        </Avatar>
+                      )}
+                      <div className="min-w-0">
+                        <CardTitle
+                          className={`text-xl truncate ${
+                            !isAnon ? 'group-hover:text-primary transition-colors' : ''
+                          }`}
+                        >
+                          {displayName}
+                        </CardTitle>
+                        {!isAnon && profile.major && (
+                          <CardDescription className="truncate">{profile.major}</CardDescription>
+                        )}
+                        {!isAnon && profile.university && (
+                          <CardDescription className="text-xs truncate">{profile.university}</CardDescription>
+                        )}
                       </div>
-                    </div>
-                  </CardContent>
-                  <CardFooter className="flex gap-2">
-                    <Button 
-                      className="w-full" 
-                      variant="default"
-                      onClick={() => {
-                        setSelectedDmUser(profile);
-                        setIsDmModalOpen(true);
-                      }}
-                    >
-                      Mesaj Gönder
-                    </Button>
-                  </CardFooter>
-                </Card>
-              ))}
+                    </CardHeader>
+                    <CardContent className="flex-1 pt-4">
+                      {!isAnon && (profile.city || profile.purpose) && (
+                        <div className="flex flex-wrap items-center gap-2 mb-4">
+                          {profile.city && <Badge variant="outline">{profile.city}</Badge>}
+                          {profile.purpose && <Badge variant="secondary">{profile.purpose}</Badge>}
+                        </div>
+                      )}
+                      {!isAnon && profile.interests && profile.interests.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-sm font-semibold">İlgi Alanları:</p>
+                          <div className="flex flex-wrap gap-2">
+                            {profile.interests.map((interest: string) => (
+                              <Badge key={interest} variant="outline" className="bg-primary/5">
+                                {interest}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </CardContent>
+                  </>
+                );
+
+                return (
+                  <Card key={profile.id} className="flex flex-col rounded-2xl hover:shadow-md transition-shadow">
+                    {isAnon ? (
+                      <div className="flex flex-1 flex-col">{cardBody}</div>
+                    ) : (
+                      <Link
+                        href={`/users/${profile.id}`}
+                        className="group flex flex-1 flex-col rounded-t-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      >
+                        {cardBody}
+                      </Link>
+                    )}
+
+                    {!isAnon && (
+                      <CardFooter className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          render={<Link href={`/users/${profile.id}`} />}
+                          className="flex-1"
+                        >
+                          Profili Gör
+                        </Button>
+                        <Button
+                          className="flex-1"
+                          variant="default"
+                          onClick={() => {
+                            setSelectedDmUser(profile);
+                            setIsDmModalOpen(true);
+                          }}
+                        >
+                          Mesaj Gönder
+                        </Button>
+                      </CardFooter>
+                    )}
+                  </Card>
+                );
+              })}
             </div>
           )}
         </TabsContent>
@@ -394,15 +454,41 @@ export default function MatchingPage() {
             <div className="grid md:grid-cols-2 gap-6">
               {meetups.map((meetup) => {
                 const isAttending = myRsvps.includes(meetup.id);
+                const isCreatorAnon = meetup.is_anonymous === true || !meetup.creator_id;
+                const creatorName = isCreatorAnon ? 'Anonim' : meetup.creator?.name || 'Bilinmiyor';
+                const creatorAvatar = isCreatorAnon
+                  ? null
+                  : meetup.creator?.avatar_url || meetup.creator?.avatar || null;
+
                 return (
-                  <Card key={meetup.id}>
+                  <Card key={meetup.id} className="rounded-2xl">
                     <CardHeader>
                       <div className="flex justify-between items-start mb-2">
                         <Badge variant="outline">{new Date(meetup.date).toLocaleString('tr-TR')}</Badge>
                         <Badge>{meetup.city}</Badge>
                       </div>
                       <CardTitle>{meetup.title}</CardTitle>
-                      <CardDescription>Oluşturan: {meetup.creator?.name || 'Bilinmiyor'}</CardDescription>
+                      <CardDescription className="flex items-center gap-2 pt-1">
+                        <span>Oluşturan:</span>
+                        {isCreatorAnon ? (
+                          <span className="font-medium text-foreground">Anonim</span>
+                        ) : (
+                          <Link
+                            href={`/users/${meetup.creator_id}`}
+                            className="group inline-flex items-center gap-1.5 font-medium text-foreground hover:text-primary transition-colors"
+                          >
+                            <Avatar className="h-5 w-5 ring-1 ring-black/8 dark:ring-white/10">
+                              {creatorAvatar && (
+                                <AvatarImage src={creatorAvatar} alt={creatorName} className="object-cover" />
+                              )}
+                              <AvatarFallback className="bg-primary/12 text-[10px] font-bold text-primary">
+                                {getInitials(creatorName)}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="group-hover:underline">{creatorName}</span>
+                          </Link>
+                        )}
+                      </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <p className="text-sm mb-4">{meetup.description}</p>

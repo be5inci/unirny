@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -11,9 +11,17 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { createClient } from '@/utils/supabase/client';
-import { Loader2, Clock, CheckCircle, XCircle, Sparkles, UserCheck, Calendar, ArrowRight, ShieldCheck } from 'lucide-react';
+import { getInitials } from '@/lib/avatar';
+import { Loader2, Clock, CheckCircle, Sparkles, UserCheck, Calendar, ArrowRight, ShieldCheck, Users } from 'lucide-react';
+
+function isMentorProfile(profile: any): boolean {
+  if (!profile) return false;
+  if (profile.is_mentor === true) return true;
+  const normalizedPurpose = (profile.purpose || '').trim().toLowerCase();
+  return normalizedPurpose === 'mentor' || normalizedPurpose === 'mentör';
+}
 
 export default function MentorshipPage() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -46,7 +54,7 @@ export default function MentorshipPage() {
     note: ''
   });
 
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
 
   async function loadData() {
@@ -97,26 +105,51 @@ export default function MentorshipPage() {
       }
     }
 
-    // 5. Mentörleri getir
-    let { data: mentorsData } = await supabase
-      .from('profiles')
-      .select('*')
-      .ilike('purpose', '%mentor%');
-
-    // Eğer hiç mentör bulunamazsa, sistemdeki diğer profilleri fallback olarak getir
-    if (!mentorsData || mentorsData.length === 0) {
-      const { data: fallbackData } = await supabase
+    // 5. Yalnızca gerçek mentörleri getir:
+    // - Profilinde mentör rolü/alanı aktif olanlar (purpose = 'Mentor' / 'Mentör' veya is_mentor = true)
+    // - mentorships tablosunda onaylı/aktif mentör kaydı bulunanlar (Bireysel Mesajlaşma hariç)
+    const [purposeMentorsRes, activeMentorshipsRes] = await Promise.all([
+      supabase
         .from('profiles')
-        .select('*');
-        
-      if (fallbackData) {
-        mentorsData = user ? fallbackData.filter((p: any) => p.id !== user.id) : fallbackData;
+        .select('*')
+        .or('purpose.ilike.mentor,purpose.ilike.mentör'),
+      supabase
+        .from('mentorships')
+        .select('mentor_id, status, focus_area')
+        .in('status', ['Active', 'active', 'Approved', 'approved'])
+        .neq('focus_area', 'Bireysel Mesajlaşma'),
+    ]);
+
+    const mentorMap = new Map<string, any>();
+
+    for (const p of purposeMentorsRes.data || []) {
+      if (p?.id && isMentorProfile(p)) {
+        mentorMap.set(p.id, p);
       }
     }
 
-    if (mentorsData) {
-      setMentors(mentorsData);
+    const mentorshipMentorIds = Array.from(
+      new Set(
+        (activeMentorshipsRes.data || [])
+          .map((row: any) => row.mentor_id as string | null)
+          .filter((id): id is string => typeof id === 'string' && id.length > 0 && !mentorMap.has(id))
+      )
+    );
+
+    if (mentorshipMentorIds.length > 0) {
+      const { data: extraMentors } = await supabase
+        .from('profiles')
+        .select('*')
+        .in('id', mentorshipMentorIds);
+
+      for (const p of extraMentors || []) {
+        if (p?.id) {
+          mentorMap.set(p.id, p);
+        }
+      }
     }
+
+    setMentors(Array.from(mentorMap.values()));
     setLoading(false);
   }
 
@@ -286,10 +319,19 @@ export default function MentorshipPage() {
     }
   }
 
-  const isUserMentor = currentUserProfile?.purpose?.toLowerCase()?.includes('mentor');
+  const isUserMentor = isMentorProfile(currentUserProfile);
   const pendingIncomingCount = incomingRequests.filter(r => r.status === 'Pending').length;
   const pendingSentCount = sentRequests.filter(r => r.status === 'Pending').length;
   const totalUserRequests = incomingRequests.length + sentRequests.length;
+
+  function handleOpenMentorApplication() {
+    if (!currentUser) {
+      toast.info('Mentör başvurusu yapmak için giriş yapmalısınız.');
+      router.push('/login');
+      return;
+    }
+    setMentorModalOpen(true);
+  }
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-6xl">
@@ -301,25 +343,23 @@ export default function MentorshipPage() {
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
-          {currentUser && (
-            <Button 
-              variant={isUserMentor ? "outline" : "default"} 
-              onClick={() => setMentorModalOpen(true)}
-              className="gap-2"
-            >
-              {isUserMentor ? (
-                <>
-                  <UserCheck className="w-4 h-4 text-emerald-600" />
-                  Mentör Profilini Güncelle
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  Mentör Ol / Başvur
-                </>
-              )}
-            </Button>
-          )}
+          <Button
+            variant={isUserMentor ? "outline" : "default"}
+            onClick={handleOpenMentorApplication}
+            className="gap-2"
+          >
+            {isUserMentor ? (
+              <>
+                <UserCheck className="w-4 h-4 text-emerald-600" />
+                Mentör Profilini Güncelle
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-4 h-4" />
+                Mentör Ol / Başvur
+              </>
+            )}
+          </Button>
 
           {activeSessionId && (
             <Button render={<Link href={`/mentorship/session/${activeSessionId}`} />} className="bg-emerald-600 hover:bg-emerald-700 text-white gap-2">
@@ -349,29 +389,50 @@ export default function MentorshipPage() {
           {loading ? (
             <div className="text-center py-12 text-muted-foreground">Mentörler yükleniyor...</div>
           ) : mentors.length === 0 ? (
-            <div className="text-center py-12 bg-muted/20 border border-dashed rounded-lg">
-              <p className="text-muted-foreground">Şu anda aktif mentör bulunmamaktadır.</p>
-              <Button className="mt-4" onClick={() => setMentorModalOpen(true)}>İlk Mentör Siz Olun</Button>
-            </div>
+            <Card className="rounded-2xl border-dashed border-black/10 dark:border-white/10 bg-muted/20">
+              <CardContent className="flex flex-col items-center justify-center py-14 px-6 text-center">
+                <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                  <Users className="h-7 w-7" aria-hidden="true" />
+                </div>
+                <h2 className="text-lg font-semibold tracking-tight">
+                  Henüz onaylı veya aktif mentör bulunmuyor
+                </h2>
+                <p className="mt-1.5 max-w-md text-sm text-muted-foreground">
+                  Mentörlük vitrininde yalnızca mentör olarak başvuran veya aktif mentörlük kaydı bulunan üyeler listelenir. Deneyimini toplulukla paylaşmak için hemen başvurabilirsin.
+                </p>
+                <Button className="mt-5 gap-2" onClick={handleOpenMentorApplication}>
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  Mentör Ol / Başvur
+                </Button>
+              </CardContent>
+            </Card>
           ) : (
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
               {mentors.map((mentor) => {
                 const isSelf = currentUser?.id === mentor.id;
+                const avatarSrc = mentor.avatar_url || mentor.avatar || null;
+                const displayName = mentor.name || 'Mentör';
                 return (
-                  <Card key={mentor.id} className="flex flex-col hover:shadow-md transition-shadow">
+                  <Card key={mentor.id} className="flex flex-col rounded-2xl hover:shadow-md transition-shadow">
                     <CardHeader className="text-center">
-                      <Avatar className="h-24 w-24 mx-auto mb-4 border-2 border-primary/20">
-                        <AvatarImage src={mentor.avatar || mentor.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(mentor.name || 'M')}`} alt={mentor.name} />
-                        <AvatarFallback>{mentor.name?.charAt(0) || 'M'}</AvatarFallback>
-                      </Avatar>
-                      <CardTitle className="text-xl flex items-center justify-center gap-1.5">
-                        {mentor.name}
-                        {mentor.purpose?.toLowerCase()?.includes('mentor') && (
-                          <span title="Doğrulanmış Mentör">
-                            <ShieldCheck className="w-4 h-4 text-emerald-600 inline-block" />
-                          </span>
-                        )}
-                      </CardTitle>
+                      <Link href={`/users/${mentor.id}`} className="group inline-flex flex-col items-center">
+                        <Avatar className="h-24 w-24 mx-auto mb-4 border-2 border-primary/20 transition-transform group-hover:scale-105">
+                          {avatarSrc && (
+                            <AvatarImage src={avatarSrc} alt={displayName} className="object-cover" />
+                          )}
+                          <AvatarFallback className="bg-primary/12 text-xl font-bold text-primary">
+                            {getInitials(mentor.name, mentor.email)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <CardTitle className="text-xl flex items-center justify-center gap-1.5 group-hover:text-primary transition-colors">
+                          <span>{displayName}</span>
+                          {isMentorProfile(mentor) && (
+                            <span title="Doğrulanmış Mentör">
+                              <ShieldCheck className="w-4 h-4 text-emerald-600 inline-block" />
+                            </span>
+                          )}
+                        </CardTitle>
+                      </Link>
                       <CardDescription>{mentor.major || 'Uzman'} {mentor.city ? `• ${mentor.city}` : ''}</CardDescription>
                     </CardHeader>
                     
