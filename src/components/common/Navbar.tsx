@@ -3,11 +3,27 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Search, Store } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronDown,
+  Compass,
+  GraduationCap,
+  Info,
+  Search,
+  ShieldAlert,
+  Store,
+  Users,
+} from 'lucide-react';
 import { openCommandMenu } from '@/components/common/CommandMenu';
 
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { createClient } from '@/utils/supabase/client';
 import NotificationBell from '@/components/common/NotificationBell';
 import { MobileNav } from '@/components/common/MobileNav';
@@ -28,18 +44,21 @@ let navAuthCache: CachedNavAuth = {
   loaded: false,
 };
 
-const DESKTOP_LINKS = [
+const PRIMARY_LINKS = [
   { href: '/', label: 'Ana Sayfa' },
   { href: '/feed', label: 'Akış' },
   { href: '/forum', label: 'Forum' },
   { href: '/events', label: 'Etkinlikler' },
-  { href: '/about', label: 'Hakkımızda' },
   { href: '/projects', label: 'Projeler' },
-  { href: '/matching', label: 'Keşfet' },
-  { href: '/groups', label: 'Topluluklar' },
-  { href: '/homeworks', label: 'Kaynaklar' },
-  { href: '/market', label: 'Pazar', hasStoreIcon: true },
-  { href: '/mentorship', label: 'Mentörlük' },
+];
+
+const MORE_LINKS = [
+  { href: '/matching', label: 'Keşfet', icon: Compass },
+  { href: '/groups', label: 'Topluluklar', icon: Users },
+  { href: '/homeworks', label: 'Kaynaklar', icon: BookOpen },
+  { href: '/market', label: 'Pazar', icon: Store },
+  { href: '/mentorship', label: 'Mentörlük', icon: GraduationCap },
+  { href: '/about', label: 'Hakkımızda', icon: Info },
 ];
 
 export function Navbar() {
@@ -125,15 +144,20 @@ export function Navbar() {
     router.refresh();
   };
 
+  const isMoreActive = MORE_LINKS.some(
+    (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+  );
+
   return (
-    <nav className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container mx-auto flex h-14 items-center justify-between gap-2 px-4">
-        <div className="flex items-center gap-4 xl:gap-8 min-w-0">
+    <nav className="sticky top-0 z-40 border-b border-black/5 dark:border-white/10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+      <div className="container mx-auto flex h-14 items-center justify-between gap-3 px-4">
+        <div className="flex items-center gap-5 xl:gap-7 min-w-0">
           <Link href="/" prefetch={true} className="flex items-center space-x-2 shrink-0">
             <span className="inline-block font-bold text-lg tracking-tight">unirny</span>
           </Link>
+
           <div className="hidden lg:flex items-center gap-4 xl:gap-5">
-            {DESKTOP_LINKS.map((item) => {
+            {PRIMARY_LINKS.map((item) => {
               const isActive =
                 item.href === '/'
                   ? pathname === '/'
@@ -143,39 +167,77 @@ export function Navbar() {
                   key={item.href}
                   href={item.href}
                   prefetch={true}
-                  className={`text-sm font-medium transition-colors hover:text-primary whitespace-nowrap ${
-                    item.hasStoreIcon ? 'flex items-center gap-1' : ''
-                  } ${isActive ? 'text-foreground font-semibold' : 'text-muted-foreground'}`}
+                  className={`text-sm font-medium transition-colors hover:text-primary whitespace-nowrap shrink-0 ${
+                    isActive ? 'text-foreground font-semibold' : 'text-muted-foreground'
+                  }`}
                 >
-                  {item.hasStoreIcon && <Store className="h-4 w-4 shrink-0" />}
                   {item.label}
                 </Link>
               );
             })}
-            {authState.isAdmin && (
-              <Link
-                href="/admin"
-                prefetch={true}
-                className="text-xs font-bold text-red-500 transition-colors hover:text-red-600 border border-red-500 rounded-md px-2 py-1 whitespace-nowrap"
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-muted/70 hover:text-foreground whitespace-nowrap shrink-0 cursor-pointer outline-none ${
+                      isMoreActive ? 'text-foreground font-semibold' : 'text-muted-foreground'
+                    }`}
+                  />
+                }
               >
-                Admin Paneli
-              </Link>
-            )}
+                <span>Daha Fazla</span>
+                <ChevronDown className="h-3.5 w-3.5 shrink-0 opacity-75" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" sideOffset={8} className="w-48 rounded-2xl p-1.5">
+                {MORE_LINKS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    pathname === item.href || pathname.startsWith(`${item.href}/`);
+                  return (
+                    <DropdownMenuItem
+                      key={item.href}
+                      render={<Link href={item.href} prefetch={true} />}
+                      className={`cursor-pointer rounded-xl px-2.5 py-2 text-sm ${
+                        isActive ? 'bg-primary/10 font-semibold text-primary' : ''
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="whitespace-nowrap">{item.label}</span>
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {authState.isAdmin && (
+            <Link
+              href="/admin"
+              prefetch={true}
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-xl border border-red-500/50 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 transition-all duration-150 hover:bg-red-500/20 active:scale-[0.98] whitespace-nowrap shrink-0"
+            >
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span>Admin Paneli</span>
+            </Link>
+          )}
+
           <button
             type="button"
             onClick={openCommandMenu}
             aria-label="Hızlı arama aç (Ctrl+K)"
-            className="inline-flex h-9 items-center gap-2 rounded-xl border border-black/8 dark:border-white/10 bg-muted/40 px-2.5 text-xs text-muted-foreground transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-[0.98] cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-black/8 dark:border-white/10 bg-muted/40 px-2.5 text-xs text-muted-foreground transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <Search className="h-4 w-4 shrink-0" />
-            <span className="hidden xl:inline">Ara...</span>
-            <kbd className="hidden xl:inline-flex items-center rounded-md border border-black/10 dark:border-white/10 bg-background px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
-              ⌘K
-            </kbd>
+            <span className="hidden xl:inline-flex items-center gap-2">
+              <span>Ara...</span>
+              <kbd className="inline-flex items-center rounded-md border border-black/10 dark:border-white/10 bg-background px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                Ctrl+K
+              </kbd>
+            </span>
           </button>
           {authState.userId ? (
             <>
