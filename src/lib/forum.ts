@@ -43,6 +43,9 @@ export interface ForumReply {
   author_id: string | null;
   parent_id: string | null;
   content: string;
+  media_url?: string | null;
+  file_url?: string | null;
+  file_name?: string | null;
   is_anonymous: boolean;
   created_at: string;
   author?: ForumAuthorProfile | null;

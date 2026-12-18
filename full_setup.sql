@@ -1840,10 +1840,32 @@ CREATE TABLE IF NOT EXISTS public.forum_replies (
   thread_id uuid NOT NULL REFERENCES public.forum_threads(id) ON DELETE CASCADE,
   author_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   parent_id uuid REFERENCES public.forum_replies(id) ON DELETE CASCADE,
-  content text NOT NULL,
+  content text DEFAULT '',
+  media_url text,
+  file_url text,
+  file_name text,
   is_anonymous boolean NOT NULL DEFAULT false,
   created_at timestamptz DEFAULT now()
 );
+
+ALTER TABLE public.forum_replies
+  ADD COLUMN IF NOT EXISTS media_url text,
+  ADD COLUMN IF NOT EXISTS file_url text,
+  ADD COLUMN IF NOT EXISTS file_name text;
+
+ALTER TABLE public.forum_replies
+  ALTER COLUMN content DROP NOT NULL,
+  ALTER COLUMN content SET DEFAULT '';
+
+ALTER TABLE public.forum_replies
+  DROP CONSTRAINT IF EXISTS forum_replies_content_or_attachment_check;
+
+ALTER TABLE public.forum_replies
+  ADD CONSTRAINT forum_replies_content_or_attachment_check CHECK (
+    char_length(trim(COALESCE(content, ''))) > 0
+    OR (media_url IS NOT NULL AND char_length(trim(media_url)) > 0)
+    OR (file_url IS NOT NULL AND char_length(trim(file_url)) > 0)
+  );
 
 CREATE TABLE IF NOT EXISTS public.forum_likes (
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,

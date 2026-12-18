@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
@@ -8,16 +8,13 @@ import {
   ArrowLeft,
   Bookmark,
   CornerDownRight,
-  EyeOff,
   Heart,
   Link2,
-  Loader2,
   Lock,
   MessageSquare,
   MoreHorizontal,
   Pin,
   PinOff,
-  Send,
   Share2,
   Trash2,
   Unlock,
@@ -30,11 +27,13 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
 import { GroupedCard, GroupedRow } from '@/components/ui/grouped-list';
 import { FileAttachmentCard } from '@/components/forum/FileAttachmentCard';
 import { ImageLightbox } from '@/components/forum/ImageLightbox';
+import {
+  ReplyComposer,
+  type ReplyComposerSubmitPayload,
+} from '@/components/forum/ReplyComposer';
 import {
   Dialog,
   DialogContent,
@@ -64,6 +63,7 @@ import {
   formatFullDateTime,
   formatRelativeTime,
   getFileNameFromUrl,
+  sanitizeStorageFileName,
   type Forum,
   type ForumAuthorProfile,
   type ForumReply,
@@ -120,19 +120,13 @@ export default function ForumThreadDetailPage() {
   const [bounceKey, setBounceKey] = useState<string | null>(null);
 
   // Lightbox & Mobil Vaul Çekmeceler
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const [mobileThreadMenuOpen, setMobileThreadMenuOpen] = useState(false);
   const [mobileReplyMenu, setMobileReplyMenu] = useState<ForumReply | null>(null);
 
-  // Ana yanıt formu
-  const [replyContent, setReplyContent] = useState('');
-  const [replyAnonymous, setReplyAnonymous] = useState(false);
+  // Yanıt gönderme durumları
   const [submittingReply, setSubmittingReply] = useState(false);
-
-  // İç içe yanıt formu (parent_id)
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
-  const [nestedContent, setNestedContent] = useState('');
-  const [nestedAnonymous, setNestedAnonymous] = useState(false);
   const [submittingNested, setSubmittingNested] = useState(false);
 
   // Admin moderasyon durumu
@@ -180,7 +174,9 @@ export default function ForumThreadDetailPage() {
           .maybeSingle(),
         supabase
           .from('forum_replies')
-          .select('id, thread_id, author_id, parent_id, content, is_anonymous, created_at')
+          .select(
+            'id, thread_id, author_id, parent_id, content, media_url, file_url, file_name, is_anonymous, created_at'
+          )
           .eq('thread_id', threadId)
           .order('created_at', { ascending: true }),
         supabase.from('forum_likes').select('user_id').eq('thread_id', threadId),
@@ -408,81 +404,63 @@ export default function ForumThreadDetailPage() {
     await handleCopyLink();
   };
 
-  // Ana yanıt gönder
-  const handleCreateReply = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!thread) return;
-    if (!currentUserId) {
-      redirectToLogin('Yanıt yazmak için giriş yapmalısınız.');
-      return;
-    }
-    if (thread.is_locked) {
-      toast.error('Bu konu kilitli olduğu için yeni yanıt eklenemez.');
-      return;
-    }
+  const uploadReplyAttachment = async (file: File, folder: 'images' | 'files') => {
+    if (!currentUserId) throw new Error('Oturum bulunamadı.');
+    const safeName = sanitizeStorageFileName(file.name);
+    const storagePath = `${currentUserId}/replies/${folder}/${Date.now()}-${safeName}`;
 
-    const trimmed = replyContent.trim();
-    if (!trimmed) {
-      toast.error('Lütfen bir yanıt yazın.');
-      return;
+    const { error: uploadError } = await supabase.storage
+      .from('forum-uploads')
+      .upload(storagePath, file, {
+        cacheControl: '3600',
+        upsert: false,
+      });
+
+    if (uploadError) {
+      throw new Error(uploadError.message);
     }
 
-    setSubmittingReply(true);
-    try {
-      const { data, error } = await supabase
-        .from('forum_replies')
-        .insert({
-          thread_id: thread.id,
-          author_id: currentUserId,
-          parent_id: null,
-          content: trimmed,
-          is_anonymous: replyAnonymous,
-        })
-        .select('*')
-        .single();
+    const { data: publicUrlData } = supabase.storage
+      .from('forum-uploads')
+      .getPublicUrl(storagePath);
 
-      if (error || !data) {
-        toast.error(error?.message || 'Yanıt gönderilemedi.');
-        return;
-      }
-
-      const newReply: ForumReply = {
-        ...(data as ForumReply),
-        is_anonymous: Boolean(data.is_anonymous),
-        author: !data.is_anonymous ? currentUserProfile : null,
-      };
-
-      setReplies((prev) => [...prev, newReply]);
-      setReplyContent('');
-      setReplyAnonymous(false);
-      triggerHaptic(10);
-      toast.success('Yanıtınız eklendi');
-    } finally {
-      setSubmittingReply(false);
-    }
+    return publicUrlData.publicUrl;
   };
 
-  // İç içe yanıt gönder (parent_id)
-  const handleCreateNestedReply = async (parentId: string, e: FormEvent) => {
-    e.preventDefault();
-    if (!thread) return;
+  // Ortak yanıt ekleme (düz veya iç içe parent_id + isteğe bağlı görsel/dosya)
+  const submitReplyWithAttachments = async (
+    parentId: string | null,
+    payload: ReplyComposerSubmitPayload
+  ): Promise<boolean> => {
+    if (!thread) return false;
     if (!currentUserId) {
       redirectToLogin('Yanıt yazmak için giriş yapmalısınız.');
-      return;
+      return false;
     }
     if (thread.is_locked) {
       toast.error('Bu konu kilitli olduğu için yeni yanıt eklenemez.');
-      return;
+      return false;
     }
 
-    const trimmed = nestedContent.trim();
-    if (!trimmed) {
-      toast.error('Lütfen yanıtınızı yazın.');
-      return;
+    const trimmed = payload.content.trim();
+    if (!trimmed && !payload.imageFile && !payload.attachmentFile) {
+      toast.error('Lütfen bir metin, görsel veya dosya ekleyin.');
+      return false;
     }
 
-    setSubmittingNested(true);
+    const setBusy = parentId ? setSubmittingNested : setSubmittingReply;
+    setBusy(true);
+
     try {
+      const [uploadedMediaUrl, uploadedFileUrl] = await Promise.all([
+        payload.imageFile
+          ? uploadReplyAttachment(payload.imageFile, 'images')
+          : Promise.resolve(null),
+        payload.attachmentFile
+          ? uploadReplyAttachment(payload.attachmentFile, 'files')
+          : Promise.resolve(null),
+      ]);
+
       const { data, error } = await supabase
         .from('forum_replies')
         .insert({
@@ -490,14 +468,19 @@ export default function ForumThreadDetailPage() {
           author_id: currentUserId,
           parent_id: parentId,
           content: trimmed,
-          is_anonymous: nestedAnonymous,
+          media_url: uploadedMediaUrl,
+          file_url: uploadedFileUrl,
+          file_name: payload.attachmentFile ? payload.attachmentFile.name : null,
+          is_anonymous: payload.isAnonymous,
         })
-        .select('*')
+        .select(
+          'id, thread_id, author_id, parent_id, content, media_url, file_url, file_name, is_anonymous, created_at'
+        )
         .single();
 
       if (error || !data) {
         toast.error(error?.message || 'Yanıt gönderilemedi.');
-        return;
+        return false;
       }
 
       const newReply: ForumReply = {
@@ -507,13 +490,18 @@ export default function ForumThreadDetailPage() {
       };
 
       setReplies((prev) => [...prev, newReply]);
-      setReplyingToId(null);
-      setNestedContent('');
-      setNestedAnonymous(false);
+      if (parentId) {
+        setReplyingToId(null);
+      }
       triggerHaptic(10);
       toast.success('Yanıtınız eklendi');
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Dosya yüklenirken bir hata oluştu.';
+      toast.error(msg);
+      return false;
     } finally {
-      setSubmittingNested(false);
+      setBusy(false);
     }
   };
 
@@ -723,9 +711,46 @@ export default function ForumThreadDetailPage() {
             )}
           </div>
 
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">
-            {reply.content}
-          </p>
+          {reply.content?.trim() && (
+            <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90">
+              {reply.content}
+            </p>
+          )}
+
+          {/* Yanıt Görsel Önizleme (Tıklandığında Tam Ekran Lightbox Açar) */}
+          {reply.media_url && (
+            <button
+              type="button"
+              onClick={() =>
+                setLightboxImage({
+                  src: reply.media_url!,
+                  alt: `${replyAuthorName} yanıt görseli`,
+                })
+              }
+              className="group relative mt-2.5 inline-block max-w-full cursor-zoom-in overflow-hidden rounded-xl border border-black/5 dark:border-white/10 bg-muted/20 text-left"
+              aria-label="Yanıt görselini büyüt"
+            >
+              <img
+                src={reply.media_url}
+                alt={`${replyAuthorName} yanıt görseli`}
+                className="max-h-72 w-auto max-w-full object-contain transition-transform duration-300 group-hover:scale-[1.01]"
+                loading="lazy"
+              />
+              <span className="pointer-events-none absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg border border-white/15 bg-black/55 px-2 py-0.5 text-[11px] font-medium text-white opacity-85 backdrop-blur-sm transition-opacity group-hover:opacity-100">
+                <ZoomIn className="h-3 w-3" />
+                Büyüt
+              </span>
+            </button>
+          )}
+
+          {/* Yanıt Dosya Eki Kartı */}
+          {reply.file_url && (
+            <FileAttachmentCard
+              fileUrl={reply.file_url}
+              fileName={getFileNameFromUrl(reply.file_url, reply.file_name)}
+              className="mt-2.5"
+            />
+          )}
 
           {!thread?.is_locked && (
             <div className="mt-2.5 flex items-center gap-2">
@@ -736,13 +761,7 @@ export default function ForumThreadDetailPage() {
                     redirectToLogin('Yanıtlamak için giriş yapmalısınız.');
                     return;
                   }
-                  if (isReplyingHere) {
-                    setReplyingToId(null);
-                  } else {
-                    setReplyingToId(reply.id);
-                    setNestedContent('');
-                    setNestedAnonymous(false);
-                  }
+                  setReplyingToId(isReplyingHere ? null : reply.id);
                 }}
                 className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-95"
               >
@@ -753,63 +772,15 @@ export default function ForumThreadDetailPage() {
           )}
 
           {isReplyingHere && !thread?.is_locked && (
-            <form
-              onSubmit={(e) => handleCreateNestedReply(reply.id, e)}
-              className="mt-3 space-y-3 rounded-2xl border border-black/5 dark:border-white/10 bg-muted/35 p-3.5"
-            >
-              <Textarea
-                value={nestedContent}
-                onChange={(e) => setNestedContent(e.target.value)}
-                placeholder={`${replyAuthorName} kullanıcısına yanıt yaz...`}
-                rows={3}
-                disabled={submittingNested}
-                className="rounded-xl bg-background text-base sm:text-sm"
-                required
-              />
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Switch
-                    id={`nested-anon-${reply.id}`}
-                    checked={nestedAnonymous}
-                    onCheckedChange={setNestedAnonymous}
-                    disabled={submittingNested}
-                    aria-label="Anonim olarak yanıtla"
-                  />
-                  <label
-                    htmlFor={`nested-anon-${reply.id}`}
-                    className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted-foreground"
-                  >
-                    <EyeOff className="h-3.5 w-3.5" />
-                    Anonim olarak yanıtla
-                  </label>
-                </div>
-
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setReplyingToId(null)}
-                    disabled={submittingNested}
-                  >
-                    İptal
-                  </Button>
-                  <Button
-                    type="submit"
-                    size="sm"
-                    disabled={submittingNested || !nestedContent.trim()}
-                    className="gap-1.5"
-                  >
-                    {submittingNested ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Send className="h-3.5 w-3.5" />
-                    )}
-                    Yanıtla
-                  </Button>
-                </div>
-              </div>
-            </form>
+            <ReplyComposer
+              idPrefix={`nested-${reply.id}`}
+              placeholder={`${replyAuthorName} kullanıcısına yanıt yaz...`}
+              isLoggedIn={Boolean(currentUserId)}
+              submitting={submittingNested}
+              compact
+              onCancel={() => setReplyingToId(null)}
+              onSubmit={(payload) => submitReplyWithAttachments(reply.id, payload)}
+            />
           )}
         </div>
 
@@ -1049,7 +1020,9 @@ export default function ForumThreadDetailPage() {
           {thread.media_url && (
             <button
               type="button"
-              onClick={() => setLightboxOpen(true)}
+              onClick={() =>
+                setLightboxImage({ src: thread.media_url!, alt: thread.title })
+              }
               className="group relative block w-full cursor-zoom-in overflow-hidden rounded-2xl border border-black/5 dark:border-white/10 bg-muted/20 text-left"
               aria-label="Görseli tam ekran büyüt"
             >
@@ -1142,60 +1115,17 @@ export default function ForumThreadDetailPage() {
               <span>Bu konu yönetici tarafından kilitlenmiştir. Yeni yanıt eklenemez.</span>
             </div>
           ) : (
-            <form
-              onSubmit={handleCreateReply}
-              className="space-y-3.5 rounded-2xl border border-black/5 dark:border-white/5 bg-muted/25 p-4"
-            >
-              <Textarea
-                value={replyContent}
-                onChange={(e) => setReplyContent(e.target.value)}
-                placeholder={
-                  currentUserId
-                    ? 'Düşüncelerini veya yanıtını yaz...'
-                    : 'Yanıt yazmak için giriş yapmalısınız...'
-                }
-                rows={3}
-                disabled={submittingReply}
-                className="rounded-xl bg-background text-base sm:text-sm"
-              />
-
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2.5">
-                  <Switch
-                    id="reply-anonymous-switch"
-                    checked={replyAnonymous}
-                    onCheckedChange={setReplyAnonymous}
-                    disabled={submittingReply}
-                    aria-label="Anonim olarak yanıtla"
-                  />
-                  <label
-                    htmlFor="reply-anonymous-switch"
-                    className="flex cursor-pointer items-center gap-1.5 text-sm font-medium text-muted-foreground"
-                  >
-                    <EyeOff className="h-4 w-4" />
-                    Anonim olarak yanıtla
-                  </label>
-                </div>
-
-                <Button
-                  type="submit"
-                  disabled={submittingReply || (Boolean(currentUserId) && !replyContent.trim())}
-                  className="min-h-11 sm:min-h-10 gap-2"
-                >
-                  {submittingReply ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Gönderiliyor...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="h-4 w-4" />
-                      Yanıtla
-                    </>
-                  )}
-                </Button>
-              </div>
-            </form>
+            <ReplyComposer
+              idPrefix="main-reply"
+              placeholder={
+                currentUserId
+                  ? 'Düşüncelerini veya yanıtını yaz...'
+                  : 'Yanıt yazmak için giriş yapmalısınız...'
+              }
+              isLoggedIn={Boolean(currentUserId)}
+              submitting={submittingReply}
+              onSubmit={(payload) => submitReplyWithAttachments(null, payload)}
+            />
           )}
 
           {replyTree.length === 0 ? (
@@ -1375,9 +1305,9 @@ export default function ForumThreadDetailPage() {
 
       {/* Tam Ekran Görsel Lightbox */}
       <ImageLightbox
-        src={lightboxOpen ? (thread.media_url ?? null) : null}
-        alt={thread.title}
-        onClose={() => setLightboxOpen(false)}
+        src={lightboxImage?.src ?? null}
+        alt={lightboxImage?.alt}
+        onClose={() => setLightboxImage(null)}
       />
     </div>
   );
