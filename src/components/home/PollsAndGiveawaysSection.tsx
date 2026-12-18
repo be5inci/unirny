@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   BarChart2,
@@ -16,14 +17,18 @@ import { toast } from 'sonner';
 
 import { createClient } from '@/utils/supabase/client';
 import {
+  getGiveawayWinnerCount,
+  getGiveawayWinnerIds,
   isPollExpired,
   parsePollOptions,
   type PollEntry,
   type PollGiveaway,
   type PollUserProfile,
 } from '@/lib/polls';
+import { getInitials } from '@/lib/avatar';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 
 type PollsAndGiveawaysSectionProps = {
@@ -126,7 +131,7 @@ export function PollsAndGiveawaysSection({
       return;
     }
 
-    if (isPollExpired(item.ends_at) || item.winner_user_id) {
+    if (isPollExpired(item.ends_at) || getGiveawayWinnerIds(item).length > 0) {
       toast.error('Bu çekiliş tamamlanmıştır.');
       return;
     }
@@ -216,10 +221,9 @@ export function PollsAndGiveawaysSection({
           const expired = isPollExpired(item.ends_at);
           const parsedOptions = parsePollOptions(item.options);
           const showPollResults = Boolean(myEntry || expired);
-          const winnerProfile = item.winner_user_id
-            ? winnerProfiles[item.winner_user_id]
-            : null;
-          const isGiveawayClosed = expired || Boolean(item.winner_user_id);
+          const winnerIds = getGiveawayWinnerIds(item);
+          const targetWinnerCount = getGiveawayWinnerCount(item);
+          const isGiveawayClosed = expired || winnerIds.length > 0;
 
           return (
             <Card
@@ -238,6 +242,15 @@ export function PollsAndGiveawaysSection({
                       <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                         <Gift className="w-3 h-3 mr-1" />
                         Çekiliş
+                      </Badge>
+                    )}
+                    {item.type === 'giveaway' && winnerIds.length === 0 && (
+                      <Badge
+                        variant="outline"
+                        className="rounded-full border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-300 tabular-nums"
+                      >
+                        <Trophy className="w-3 h-3 mr-1" />
+                        {targetWinnerCount} kazanan seçilecek
                       </Badge>
                     )}
                     {expired && <Badge variant="secondary">Sona Erdi</Badge>}
@@ -347,20 +360,60 @@ export function PollsAndGiveawaysSection({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {/* Kazanan Duyurusu */}
-                    {item.winner_user_id && (
-                      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-400">
-                          <Trophy className="w-5 h-5" />
+                    {/* Çoklu Kazanan Duyurusu */}
+                    {winnerIds.length > 0 ? (
+                      <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2.5">
+                        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                          <Trophy className="w-4 h-4 shrink-0" />
+                          <span>
+                            {winnerIds.length > 1
+                              ? `Çekiliş Kazananları Açıklandı (${winnerIds.length})`
+                              : 'Çekiliş Kazananı Açıklandı!'}
+                          </span>
                         </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                            Çekiliş Kazananı Açıklandı!
-                          </p>
-                          <p className="text-sm font-bold text-foreground truncate">
-                            {winnerProfile?.name || 'Şanslı Katılımcı'}
-                          </p>
+
+                        <div className="space-y-2">
+                          {winnerIds.map((wid, wIdx) => {
+                            const prof = winnerProfiles[wid];
+                            const wName = prof?.name || 'Şanslı Katılımcı';
+                            const wAvatar = prof?.avatar_url || prof?.avatar || null;
+                            return (
+                              <Link
+                                key={wid}
+                                href={`/users/${wid}`}
+                                className="group flex items-center gap-2.5 rounded-xl border border-amber-500/20 bg-background/80 px-2.5 py-2 transition-colors hover:border-amber-500/50 hover:bg-background"
+                              >
+                                {winnerIds.length > 1 && (
+                                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                                    {wIdx + 1}
+                                  </span>
+                                )}
+                                <Avatar className="h-8 w-8 shrink-0 ring-1 ring-amber-500/30 transition-transform group-hover:scale-105">
+                                  {wAvatar && (
+                                    <AvatarImage
+                                      src={wAvatar}
+                                      alt={wName}
+                                      className="object-cover"
+                                    />
+                                  )}
+                                  <AvatarFallback className="bg-amber-500/15 text-xs font-bold text-amber-700 dark:text-amber-300">
+                                    {getInitials(wName)}
+                                  </AvatarFallback>
+                                </Avatar>
+                                <span className="truncate text-sm font-semibold tracking-tight text-foreground group-hover:text-primary transition-colors">
+                                  {wName}
+                                </span>
+                              </Link>
+                            );
+                          })}
                         </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-xl border border-black/5 dark:border-white/8 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                        <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span className="tabular-nums">
+                          Bu çekilişte <strong className="text-foreground">{targetWinnerCount} kazanan seçilecek</strong>.
+                        </span>
                       </div>
                     )}
 

@@ -1383,10 +1383,22 @@ CREATE TABLE IF NOT EXISTS public.polls_giveaways (
   button_text text DEFAULT 'Çekilişe Katıl',
   ends_at timestamptz,
   is_active boolean NOT NULL DEFAULT true,
+  winner_count integer NOT NULL DEFAULT 1 CHECK (winner_count >= 1),
+  winner_ids uuid[] NOT NULL DEFAULT '{}',
   winner_user_id uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz DEFAULT now()
 );
+
+ALTER TABLE public.polls_giveaways
+  ADD COLUMN IF NOT EXISTS winner_count integer NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS winner_ids uuid[] NOT NULL DEFAULT '{}';
+
+ALTER TABLE public.polls_giveaways
+  DROP CONSTRAINT IF EXISTS polls_giveaways_winner_count_check;
+
+ALTER TABLE public.polls_giveaways
+  ADD CONSTRAINT polls_giveaways_winner_count_check CHECK (winner_count >= 1);
 
 CREATE TABLE IF NOT EXISTS public.poll_entries (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -1412,7 +1424,7 @@ USING (
   OR EXISTS (
     SELECT 1 FROM public.profiles
     WHERE profiles.id = auth.uid()
-      AND profiles.platform_role IN ('admin', 'super_admin')
+      AND lower(profiles.platform_role) IN ('admin', 'super_admin')
   )
 );
 
@@ -1424,14 +1436,14 @@ USING (
   EXISTS (
     SELECT 1 FROM public.profiles
     WHERE profiles.id = auth.uid()
-      AND profiles.platform_role IN ('admin', 'super_admin')
+      AND lower(profiles.platform_role) IN ('admin', 'super_admin')
   )
 )
 WITH CHECK (
   EXISTS (
     SELECT 1 FROM public.profiles
     WHERE profiles.id = auth.uid()
-      AND profiles.platform_role IN ('admin', 'super_admin')
+      AND lower(profiles.platform_role) IN ('admin', 'super_admin')
   )
 );
 

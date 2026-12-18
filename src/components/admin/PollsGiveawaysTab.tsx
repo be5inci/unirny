@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   BarChart2,
   Calendar,
@@ -10,6 +11,7 @@ import {
   FileDown,
   Gift,
   Loader2,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
@@ -21,19 +23,34 @@ import { toast } from 'sonner';
 import { createClient } from '@/utils/supabase/client';
 import {
   escapeCsvCell,
+  getGiveawayWinnerCount,
+  getGiveawayWinnerIds,
   isPollExpired,
   parsePollOptions,
+  pickUniqueRandomWinners,
   type PollEntry,
   type PollGiveaway,
   type PollOption,
   type PollType,
   type PollUserProfile,
 } from '@/lib/polls';
+import { getInitials } from '@/lib/avatar';
+import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 export function PollsGiveawaysTab() {
   const supabase = useMemo(() => createClient(), []);
@@ -50,9 +67,19 @@ export function PollsGiveawaysTab() {
   const [description, setDescription] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [buttonText, setButtonText] = useState('Çekilişe Katıl');
+  const [winnerCount, setWinnerCount] = useState('1');
   const [options, setOptions] = useState<string[]>(['', '']);
   const [isActive, setIsActive] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Edit Giveaway Modal State
+  const [editingItem, setEditingItem] = useState<PollGiveaway | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editButtonText, setEditButtonText] = useState('Çekilişe Katıl');
+  const [editWinnerCount, setEditWinnerCount] = useState('1');
+  const [editEndsAt, setEditEndsAt] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Per-item busy indicator
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -87,7 +114,7 @@ export function PollsGiveawaysTab() {
 
       const userIds = new Set<string>();
       pollRows.forEach((p) => {
-        if (p.winner_user_id) userIds.add(p.winner_user_id);
+        getGiveawayWinnerIds(p).forEach((wid) => userIds.add(wid));
       });
       entryRows.forEach((e) => {
         if (e.user_id) userIds.add(e.user_id);
@@ -96,7 +123,7 @@ export function PollsGiveawaysTab() {
       if (userIds.size > 0) {
         const { data: profilesData } = await supabase
           .from('profiles')
-          .select('id, name, email, university, major, avatar')
+          .select('id, name, email, university, major, avatar_url, avatar')
           .in('id', Array.from(userIds));
 
         const nextMap: Record<string, PollUserProfile> = {};
@@ -161,12 +188,16 @@ export function PollsGiveawaysTab() {
         data: { user },
       } = await supabase.auth.getUser();
 
+      const parsedWinnerCount = Math.max(1, Number.parseInt(winnerCount, 10) || 1);
+
       const payload = {
         type,
         title: title.trim(),
         description: description.trim() || null,
         options: type === 'poll' ? formattedOptions : [],
         button_text: type === 'giveaway' ? buttonText.trim() || 'Çekilişe Katıl' : null,
+        winner_count: type === 'giveaway' ? parsedWinnerCount : 1,
+        winner_ids: [] as string[],
         ends_at: endsAt ? new Date(endsAt).toISOString() : null,
         is_active: isActive,
         created_by: user?.id || null,
@@ -188,6 +219,7 @@ export function PollsGiveawaysTab() {
       setDescription('');
       setEndsAt('');
       setButtonText('Çekilişe Katıl');
+      setWinnerCount('1');
       setOptions(['', '']);
       setIsActive(true);
       toast.success(type === 'poll' ? 'Oylama oluşturuldu ve yayınlandı.' : 'Çekiliş oluşturuldu ve yayınlandı.');
@@ -265,60 +297,157 @@ export function PollsGiveawaysTab() {
     }
   };
 
+  const openEditModal = (item: PollGiveaway) => {
+    setEditingItem(item);
+    setEditTitle(item.title || '');
+    setEditDescription(item.description || '');
+    setEditButtonText(item.button_text || 'Çekilişe Katıl');
+    setEditWinnerCount(String(getGiveawayWinnerCount(item)));
+    if (item.ends_at) {
+      const dt = new Date(item.ends_at);
+      if (!Number.isNaN(dt.getTime())) {
+        const localIso = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 16);
+        setEditEndsAt(localIso);
+      } else {
+        setEditEndsAt('');
+      }
+    } else {
+      setEditEndsAt('');
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem) return;
+
+    const trimmedTitle = editTitle.trim();
+    if (!trimmedTitle) {
+      toast.error('Lütfen başlık girin.');
+      return;
+    }
+
+    const parsedCount = Math.max(1, Number.parseInt(editWinnerCount, 10) || 1);
+    const updatePayload: Record<string, unknown> = {
+      title: trimmedTitle,
+      description: editDescription.trim() || null,
+      ends_at: editEndsAt ? new Date(editEndsAt).toISOString() : null,
+    };
+
+    if (editingItem.type === 'giveaway') {
+      updatePayload.button_text = editButtonText.trim() || 'Çekilişe Katıl';
+      updatePayload.winner_count = parsedCount;
+    }
+
+    setSavingEdit(true);
+    try {
+      const { data: updated, error } = await supabase
+        .from('polls_giveaways')
+        .update(updatePayload)
+        .eq('id', editingItem.id)
+        .select()
+        .single();
+
+      if (error || !updated) {
+        toast.error('Güncellenemedi: ' + (error?.message || 'Bilinmeyen hata'));
+        return;
+      }
+
+      setItems((prev) =>
+        prev.map((row) => (row.id === editingItem.id ? (updated as PollGiveaway) : row))
+      );
+      setEditingItem(null);
+      toast.success('Çekiliş ayarları güncellendi.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const handlePickRandomWinner = async (item: PollGiveaway) => {
     const itemEntries = entries.filter((e) => e.poll_id === item.id);
-    if (itemEntries.length === 0) {
+    const uniqueParticipantIds = Array.from(
+      new Set(itemEntries.map((e) => e.user_id).filter(Boolean))
+    );
+
+    if (uniqueParticipantIds.length === 0) {
       toast.error('Henüz katılımcı bulunmadığı için kazanan seçilemiyor.');
       return;
     }
 
+    const existingWinnerIds = getGiveawayWinnerIds(item);
+    const targetCount = getGiveawayWinnerCount(item);
+
     if (
-      item.winner_user_id &&
-      !window.confirm('Bu çekiliş için zaten bir kazanan belirlenmiş. Yeniden rastgele kazanan seçmek istiyor musunuz?')
+      existingWinnerIds.length > 0 &&
+      !window.confirm(
+        `Bu çekiliş için zaten ${existingWinnerIds.length} kazanan belirlenmiş. Yeniden rastgele ${targetCount} kazanan seçmek istiyor musunuz?`
+      )
     ) {
       return;
     }
 
-    const randomEntry = itemEntries[Math.floor(Math.random() * itemEntries.length)];
-    const winnerId = randomEntry.user_id;
+    const pickedWinnerIds = pickUniqueRandomWinners(uniqueParticipantIds, targetCount);
+    const firstWinnerId = pickedWinnerIds[0] ?? null;
     const prevItems = items;
     setBusyId(item.id);
 
     // Optimistic UI
     setItems((prev) =>
-      prev.map((row) => (row.id === item.id ? { ...row, winner_user_id: winnerId } : row))
+      prev.map((row) =>
+        row.id === item.id
+          ? { ...row, winner_ids: pickedWinnerIds, winner_user_id: firstWinnerId }
+          : row
+      )
     );
 
     try {
       const { error } = await supabase
         .from('polls_giveaways')
-        .update({ winner_user_id: winnerId })
+        .update({
+          winner_ids: pickedWinnerIds,
+          winner_user_id: firstWinnerId,
+        })
         .eq('id', item.id);
 
       if (error) {
         setItems(prevItems);
-        toast.error('Kazanan kaydedilemedi: ' + error.message);
+        toast.error('Kazananlar kaydedilemedi: ' + error.message);
         return;
       }
 
-      let winnerProfile = profilesMap[winnerId];
-      if (!winnerProfile) {
-        const { data: prof } = await supabase
+      // Eksik kazanan profillerini tek sorguda getir
+      const missingIds = pickedWinnerIds.filter((wid) => !profilesMap[wid]);
+      const updatedMap = { ...profilesMap };
+      if (missingIds.length > 0) {
+        const { data: profs } = await supabase
           .from('profiles')
-          .select('id, name, email, university, major, avatar')
-          .eq('id', winnerId)
-          .maybeSingle();
-        if (prof) {
-          winnerProfile = prof;
-          setProfilesMap((prev) => ({ ...prev, [winnerId]: prof }));
-        }
+          .select('id, name, email, university, major, avatar_url, avatar')
+          .in('id', missingIds);
+
+        (profs || []).forEach((prof: any) => {
+          updatedMap[prof.id] = prof;
+        });
+        setProfilesMap(updatedMap);
       }
 
-      const winnerLabel = winnerProfile?.name || winnerProfile?.email || winnerId;
-      toast.success(`Kazanan belirlendi: ${winnerLabel}`);
+      triggerHaptic(12);
+      void fireSubtleConfetti();
+
+      if (uniqueParticipantIds.length < targetCount) {
+        toast.info(
+          `Katılımcı sayısı (${uniqueParticipantIds.length}) belirlenen kazanan sayısından (${targetCount}) az olduğu için tüm katılımcılar kazanan seçildi!`
+        );
+      } else if (pickedWinnerIds.length === 1) {
+        const winnerProf = updatedMap[pickedWinnerIds[0]];
+        const winnerLabel = winnerProf?.name || winnerProf?.email || pickedWinnerIds[0];
+        toast.success(`Kazanan belirlendi: ${winnerLabel}`);
+      } else {
+        toast.success(`${pickedWinnerIds.length} kazanan başarıyla belirlendi!`);
+      }
     } catch (err: any) {
       setItems(prevItems);
-      toast.error('Kazanan seçilirken hata oluştu: ' + (err?.message || 'Bilinmeyen hata'));
+      toast.error('Kazananlar seçilirken hata oluştu: ' + (err?.message || 'Bilinmeyen hata'));
     } finally {
       setBusyId(null);
     }
@@ -345,6 +474,8 @@ export function PollsGiveawaysTab() {
       'Kazanan',
     ];
 
+    const winnerIdSet = new Set(getGiveawayWinnerIds(item));
+
     const rows = itemEntries.map((entry, idx) => {
       const prof = profilesMap[entry.user_id];
       const optionLabel = entry.selected_option
@@ -358,7 +489,7 @@ export function PollsGiveawaysTab() {
         prof?.major || '',
         ...(item.type === 'poll' ? [optionLabel] : []),
         entry.created_at ? new Date(entry.created_at).toLocaleString('tr-TR') : '',
-        item.winner_user_id === entry.user_id ? 'EVET' : '',
+        winnerIdSet.has(entry.user_id) ? 'EVET' : '',
       ]
         .map(escapeCsvCell)
         .join(',');
@@ -532,13 +663,34 @@ export function PollsGiveawaysTab() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-2">
-                <label className="text-sm font-medium">Katılım Butonu Metni</label>
-                <Input
-                  placeholder="Çekilişe Katıl"
-                  value={buttonText}
-                  onChange={(e) => setButtonText(e.target.value)}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Katılım Butonu Metni</label>
+                  <Input
+                    placeholder="Çekilişe Katıl"
+                    value={buttonText}
+                    onChange={(e) => setButtonText(e.target.value)}
+                    className="rounded-xl text-base sm:text-sm"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label htmlFor="giveaway-winner-count" className="text-sm font-medium">
+                    Kazanan Sayısı *
+                  </label>
+                  <Input
+                    id="giveaway-winner-count"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={winnerCount}
+                    onChange={(e) => setWinnerCount(e.target.value)}
+                    className="rounded-xl tabular-nums text-base sm:text-sm"
+                    required
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Çekiliş yapıldığında katılımcılar arasından tekrarsız seçilecek kişi sayısı.
+                  </p>
+                </div>
               </div>
             )}
 
@@ -628,7 +780,8 @@ export function PollsGiveawaysTab() {
               const totalCount = itemEntries.length;
               const parsedOptions = parsePollOptions(item.options);
               const expired = isPollExpired(item.ends_at);
-              const winner = item.winner_user_id ? profilesMap[item.winner_user_id] : null;
+              const winnerIds = getGiveawayWinnerIds(item);
+              const targetWinnerCount = getGiveawayWinnerCount(item);
               const isBusy = busyId === item.id;
 
               return (
@@ -723,27 +876,79 @@ export function PollsGiveawaysTab() {
                       </div>
                     )}
 
-                    {/* Çekiliş Kazanan Kutusu */}
+                    {/* Çekiliş Kazanan Kutusu (Çoklu N Kazanan Destekli) */}
                     {item.type === 'giveaway' && (
                       <div className="space-y-3">
-                        {item.winner_user_id ? (
-                          <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-1">
-                            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                              <Trophy className="w-4 h-4 shrink-0" />
-                              <span>Seçilen Kazanan</span>
+                        {winnerIds.length > 0 ? (
+                          <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                              <span className="flex items-center gap-1.5">
+                                <Trophy className="w-4 h-4 shrink-0" />
+                                {winnerIds.length > 1
+                                  ? `Seçilen Kazananlar (${winnerIds.length})`
+                                  : 'Seçilen Kazanan'}
+                              </span>
+                              <span className="tabular-nums opacity-80">
+                                Hedef: {targetWinnerCount}
+                              </span>
                             </div>
-                            <p className="text-sm font-bold text-foreground break-words">
-                              {winner?.name || 'İsimsiz Kullanıcı'}
-                            </p>
-                            {winner?.email && (
-                              <p className="text-xs text-muted-foreground break-all">
-                                {winner.email}
-                              </p>
-                            )}
+
+                            <div className="space-y-2">
+                              {winnerIds.map((wid, wIdx) => {
+                                const prof = profilesMap[wid];
+                                const wName = prof?.name || 'İsimsiz Kullanıcı';
+                                const wAvatar = prof?.avatar_url || prof?.avatar || null;
+                                return (
+                                  <div
+                                    key={wid}
+                                    className="flex items-center gap-2.5 rounded-xl border border-amber-500/20 bg-background/70 px-2.5 py-2"
+                                  >
+                                    {winnerIds.length > 1 && (
+                                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                                        {wIdx + 1}
+                                      </span>
+                                    )}
+                                    <Link href={`/users/${wid}`} className="shrink-0">
+                                      <Avatar className="h-8 w-8 ring-1 ring-amber-500/30 transition-transform hover:scale-105">
+                                        {wAvatar && (
+                                          <AvatarImage
+                                            src={wAvatar}
+                                            alt={wName}
+                                            className="object-cover"
+                                          />
+                                        )}
+                                        <AvatarFallback className="bg-amber-500/15 text-xs font-bold text-amber-700 dark:text-amber-300">
+                                          {getInitials(wName, prof?.email)}
+                                        </AvatarFallback>
+                                      </Avatar>
+                                    </Link>
+                                    <div className="min-w-0 flex-1">
+                                      <Link
+                                        href={`/users/${wid}`}
+                                        className="block truncate text-sm font-semibold text-foreground hover:text-primary transition-colors"
+                                      >
+                                        {wName}
+                                      </Link>
+                                      {prof?.email && (
+                                        <p className="truncate text-[11px] text-muted-foreground">
+                                          {prof.email}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
                           </div>
                         ) : (
-                          <div className="rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
-                            Henüz kazanan belirlenmedi. Katılımcılar arasından rastgele kazanan seçebilirsiniz.
+                          <div className="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-black/10 dark:border-white/10 p-3 text-xs text-muted-foreground">
+                            <span>
+                              Henüz kazanan belirlenmedi.{' '}
+                              <strong className="text-foreground tabular-nums">
+                                {targetWinnerCount} kazanan seçilecek
+                              </strong>
+                              .
+                            </span>
                           </div>
                         )}
                       </div>
@@ -752,20 +957,36 @@ export function PollsGiveawaysTab() {
                     {/* Alt Aksiyon Çubuğu */}
                     <div className="flex flex-wrap items-center gap-2 pt-3 border-t">
                       {item.type === 'giveaway' && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={isBusy || totalCount === 0}
-                          onClick={() => handlePickRandomWinner(item)}
-                          className="bg-amber-600 hover:bg-amber-700 text-white"
-                        >
-                          {isBusy ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                          ) : (
-                            <Dices className="w-3.5 h-3.5 mr-1.5" />
-                          )}
-                          {item.winner_user_id ? 'Yeni Kazanan Seç' : 'Rastgele Kazanan Seç'}
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isBusy || totalCount === 0}
+                            onClick={() => handlePickRandomWinner(item)}
+                            className="bg-amber-600 hover:bg-amber-700 text-white"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                            ) : (
+                              <Dices className="w-3.5 h-3.5 mr-1.5" />
+                            )}
+                            {winnerIds.length > 0
+                              ? `Yeniden Çek (${targetWinnerCount})`
+                              : `Çekiliş Yap (${targetWinnerCount})`}
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => openEditModal(item)}
+                            title="Çekilişi Düzenle"
+                          >
+                            <Pencil className="w-3.5 h-3.5 mr-1.5" />
+                            Düzenle
+                          </Button>
+                        </>
                       )}
 
                       <Button
@@ -819,6 +1040,101 @@ export function PollsGiveawaysTab() {
           </div>
         )}
       </div>
+
+      {/* Çekiliş Düzenleme Modalı (Başlık, Açıklama, Kazanan Sayısı) */}
+      <Dialog
+        open={Boolean(editingItem)}
+        onOpenChange={(open) => {
+          if (!open) setEditingItem(null);
+        }}
+      >
+        <DialogContent className="rounded-2xl border-black/5 dark:border-white/10 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="tracking-tight">Çekilişi Düzenle</DialogTitle>
+            <DialogDescription>
+              Çekiliş başlığı, bitiş tarihi ve seçilecek kazanan sayısını güncelleyebilirsiniz.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-giveaway-title">Başlık *</Label>
+              <Input
+                id="edit-giveaway-title"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                disabled={savingEdit}
+                className="rounded-xl text-base sm:text-sm"
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-giveaway-desc">Kısa Açıklama</Label>
+              <Textarea
+                id="edit-giveaway-desc"
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                rows={2}
+                disabled={savingEdit}
+                className="rounded-xl text-base sm:text-sm"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-giveaway-winners">Kazanan Sayısı *</Label>
+                <Input
+                  id="edit-giveaway-winners"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={editWinnerCount}
+                  onChange={(e) => setEditWinnerCount(e.target.value)}
+                  disabled={savingEdit}
+                  className="rounded-xl tabular-nums text-base sm:text-sm"
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-giveaway-btn">Buton Metni</Label>
+                <Input
+                  id="edit-giveaway-btn"
+                  value={editButtonText}
+                  onChange={(e) => setEditButtonText(e.target.value)}
+                  disabled={savingEdit}
+                  className="rounded-xl text-base sm:text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-giveaway-ends">Bitiş Tarihi / Saati</Label>
+              <Input
+                id="edit-giveaway-ends"
+                type="datetime-local"
+                value={editEndsAt}
+                onChange={(e) => setEditEndsAt(e.target.value)}
+                disabled={savingEdit}
+                className="rounded-xl text-base sm:text-sm"
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setEditingItem(null)}
+                disabled={savingEdit}
+              >
+                Vazgeç
+              </Button>
+              <Button type="submit" disabled={savingEdit}>
+                {savingEdit ? 'Kaydediliyor...' : 'Kaydet'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

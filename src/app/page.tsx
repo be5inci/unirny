@@ -7,7 +7,12 @@ import AnnouncementBanner from '@/components/common/AnnouncementBanner';
 import { PollsAndGiveawaysSection } from '@/components/home/PollsAndGiveawaysSection';
 import { createClient } from '@/utils/supabase/server';
 import { getServerAuthContext } from '@/lib/auth-server';
-import type { PollEntry, PollGiveaway, PollUserProfile } from '@/lib/polls';
+import {
+  getGiveawayWinnerIds,
+  type PollEntry,
+  type PollGiveaway,
+  type PollUserProfile,
+} from '@/lib/polls';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +44,9 @@ export default async function HomePage() {
       .limit(6),
     supabase
       .from('polls_giveaways')
-      .select('id, type, title, description, options, button_text, ends_at, is_active, winner_user_id, created_at')
+      .select(
+        'id, type, title, description, options, button_text, ends_at, is_active, winner_count, winner_ids, winner_user_id, created_at'
+      )
       .eq('is_active', true)
       .order('created_at', { ascending: false })
       .limit(10),
@@ -57,13 +64,13 @@ export default async function HomePage() {
   if (activePolls.length > 0) {
     const pollIds = activePolls.map((p) => p.id);
     const winnerIds = Array.from(
-      new Set(activePolls.map((p) => p.winner_user_id).filter((id): id is string => Boolean(id)))
+      new Set(activePolls.flatMap((p) => getGiveawayWinnerIds(p)))
     );
 
     const [{ data: entriesData }, winnersRes] = await Promise.all([
       supabase.from('poll_entries').select('id, poll_id, user_id, selected_option, created_at').in('poll_id', pollIds),
       winnerIds.length > 0
-        ? supabase.from('profiles').select('id, name, avatar').in('id', winnerIds)
+        ? supabase.from('profiles').select('id, name, avatar_url, avatar').in('id', winnerIds)
         : Promise.resolve({ data: [] as any[] }),
     ]);
 
