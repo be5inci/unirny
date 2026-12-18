@@ -26,5 +26,7 @@ export interface PublicUserProfile {
   city?: string | null;
   karma_score?: number | null;
   interests?: string[] | null;
+  platform_role?: string | null;
+  is_verified?: boolean | null;
   created_at?: string | null;
 }

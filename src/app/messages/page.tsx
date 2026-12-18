@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { getInitials } from '@/lib/avatar';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
 import { triggerHaptic } from '@/lib/confetti';
 import { formatFullDateTime, formatRelativeTime } from '@/lib/forum';
 import {
@@ -159,7 +160,7 @@ function MessagesPageContent() {
         if (mutualIds.length > 0) {
           const { data: profilesData } = await supabase
             .from('profiles')
-            .select('id, name, avatar_url, avatar, university, faculty, major')
+            .select('id, name, avatar_url, avatar, university, faculty, major, platform_role, is_verified')
             .in('id', mutualIds);
           mutualProfiles = (profilesData || []) as PublicUserProfile[];
         }
@@ -482,11 +483,16 @@ function MessagesPageContent() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`truncate text-sm tracking-tight ${
+                          className={`inline-flex items-center gap-1 min-w-0 text-sm tracking-tight ${
                             unreadCount > 0 ? 'font-bold text-foreground' : 'font-semibold'
                           }`}
                         >
-                          {name}
+                          <span className="truncate">{name}</span>
+                          <VerifiedBadge
+                            isVerified={contact.is_verified}
+                            platformRole={contact.platform_role}
+                            size="xs"
+                          />
                         </span>
                         {lastMessage && (
                           <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
@@ -571,8 +577,13 @@ function MessagesPageContent() {
                     </AvatarFallback>
                   </Avatar>
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold tracking-tight group-hover:text-primary transition-colors">
-                      {activeContact.name || 'Unirny Üyesi'}
+                    <p className="flex items-center gap-1 min-w-0 text-sm font-semibold tracking-tight group-hover:text-primary transition-colors">
+                      <span className="truncate">{activeContact.name || 'Unirny Üyesi'}</span>
+                      <VerifiedBadge
+                        isVerified={activeContact.is_verified}
+                        platformRole={activeContact.platform_role}
+                        size="xs"
+                      />
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {[activeContact.university, activeContact.major || activeContact.faculty]

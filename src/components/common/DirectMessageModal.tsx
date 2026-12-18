@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Send, Loader2, Maximize2, User } from "lucide-react";
 import { getInitials } from "@/lib/avatar";
+import { VerifiedBadge } from "@/components/common/VerifiedBadge";
 
 import {
   Dialog,
@@ -30,6 +31,8 @@ interface DirectMessageModalProps {
     avatar?: string | null;
     major?: string;
     university?: string;
+    platform_role?: string | null;
+    is_verified?: boolean | null;
     is_anonymous?: boolean;
   } | null;
   initialSessionId?: string | null;
@@ -309,8 +312,14 @@ export function DirectMessageModal({
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0">
-                <DialogTitle className="text-base font-semibold flex items-center gap-2 group-hover:text-primary transition-colors">
+                <DialogTitle className="text-base font-semibold flex items-center gap-1.5 group-hover:text-primary transition-colors">
                   <span className="truncate">{targetUser.name || "Kullanıcı"}</span>
+                  <VerifiedBadge
+                    isVerified={targetUser.is_verified}
+                    platformRole={targetUser.platform_role}
+                    isAnonymous={targetUser.is_anonymous}
+                    size="xs"
+                  />
                   {targetUser.major && (
                     <Badge variant="outline" className="text-xs font-normal shrink-0">
                       {targetUser.major}

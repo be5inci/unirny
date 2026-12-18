@@ -66,7 +66,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { ImageLightbox } from '@/components/forum/ImageLightbox';
 import { ReportModal, type ReportModalTarget } from '@/components/common/ReportModal';
-import { isAdminPlatformRole } from '@/lib/reports';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
+import { isStaffPlatformRole } from '@/lib/reports';
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
 import { getInitials } from '@/lib/avatar';
@@ -202,7 +203,7 @@ function ForumPageContent() {
             : Promise.resolve({ data: null, error: null }),
         ]);
 
-      setIsAdmin(isAdminPlatformRole(myProfileRes.data?.platform_role));
+      setIsAdmin(isStaffPlatformRole(myProfileRes.data?.platform_role));
 
       if (forumsRes.error) console.error('Forums fetch error:', forumsRes.error);
       if (threadsRes.error) console.error('Threads fetch error:', threadsRes.error);
@@ -225,7 +226,7 @@ function ForumPageContent() {
       if (authorIds.length > 0) {
         const { data: profilesData } = await supabase
           .from('profiles')
-          .select('id, name, avatar_url, university, department')
+          .select('id, name, avatar_url, university, department, platform_role, is_verified')
           .in('id', authorIds);
 
         for (const p of (profilesData || []) as ForumAuthorProfile[]) {
@@ -1134,9 +1135,15 @@ function ForumPageContent() {
                             {!thread.is_anonymous && thread.author_id ? (
                               <Link
                                 href={`/users/${thread.author_id}`}
-                                className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
+                                className="inline-flex items-center gap-1 font-semibold tracking-tight text-foreground hover:text-primary transition-colors min-w-0"
                               >
-                                {authorName}
+                                <span className="truncate">{authorName}</span>
+                                <VerifiedBadge
+                                  isVerified={thread.author?.is_verified}
+                                  platformRole={thread.author?.platform_role}
+                                  isAnonymous={thread.is_anonymous}
+                                  size="xs"
+                                />
                               </Link>
                             ) : (
                               <span className="font-semibold tracking-tight text-foreground truncate">

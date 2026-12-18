@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   skills text[] DEFAULT '{}',
   social_links jsonb DEFAULT '{}'::jsonb,
   platform_role text DEFAULT 'user',
+  is_verified boolean NOT NULL DEFAULT false,
   karma_score integer DEFAULT 0,
   kvkk_accepted_at timestamptz,
   terms_accepted_at timestamptz,
@@ -67,6 +68,7 @@ ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS skills text[] DEFAULT '{}',
   ADD COLUMN IF NOT EXISTS social_links jsonb DEFAULT '{}'::jsonb,
   ADD COLUMN IF NOT EXISTS platform_role text DEFAULT 'user',
+  ADD COLUMN IF NOT EXISTS is_verified boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS karma_score integer DEFAULT 0,
   ADD COLUMN IF NOT EXISTS kvkk_accepted_at timestamptz,
   ADD COLUMN IF NOT EXISTS terms_accepted_at timestamptz,
@@ -1586,27 +1588,33 @@ DECLARE
   caller_role text;
   target_current_role text;
 BEGIN
-  IF new_role NOT IN ('super_admin', 'admin', 'user', 'viewer') THEN
+  IF lower(trim(new_role)) NOT IN ('super_admin', 'admin', 'moderator', 'user', 'viewer') THEN
     RAISE EXCEPTION 'Geçersiz rol değeri: %', new_role;
   END IF;
 
-  SELECT platform_role INTO caller_role FROM public.profiles WHERE id = auth.uid();
-  IF caller_role NOT IN ('super_admin', 'admin') THEN
+  SELECT lower(trim(COALESCE(platform_role, 'user'))) INTO caller_role FROM public.profiles WHERE id = auth.uid();
+  IF caller_role NOT IN ('super_admin', 'admin', 'founder', 'kurucu') THEN
     RAISE EXCEPTION 'Yetkisiz işlem: Yalnızca yöneticiler rol güncelleyebilir.';
   END IF;
 
-  SELECT platform_role INTO target_current_role FROM public.profiles WHERE id = target_user_id;
+  SELECT lower(trim(COALESCE(platform_role, 'user'))) INTO target_current_role FROM public.profiles WHERE id = target_user_id;
 
   IF target_current_role = 'super_admin' AND caller_role != 'super_admin' THEN
     RAISE EXCEPTION 'Yetkisiz işlem: Normal yöneticiler süper yönetici rolünü değiştiremez.';
   END IF;
 
-  IF new_role = 'super_admin' AND caller_role != 'super_admin' THEN
+  IF lower(trim(new_role)) = 'super_admin' AND caller_role != 'super_admin' THEN
     RAISE EXCEPTION 'Yetkisiz işlem: Yalnızca süper yöneticiler super_admin rolü atayabilir.';
   END IF;
 
   UPDATE public.profiles
-  SET platform_role = new_role, updated_at = now()
+  SET
+    platform_role = lower(trim(new_role)),
+    is_verified = CASE
+      WHEN lower(trim(new_role)) IN ('super_admin', 'admin', 'moderator') THEN true
+      ELSE is_verified
+    END,
+    updated_at = now()
   WHERE id = target_user_id;
 END;
 $$;
@@ -2303,6 +2311,37 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.is_admin_user() TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.is_staff_user()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles
+    WHERE id = auth.uid()
+      AND lower(trim(COALESCE(platform_role, ''))) IN ('admin', 'super_admin', 'founder', 'kurucu', 'moderator')
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.is_staff_user() TO authenticated;
+
+-- Adminlerin kullanıcı profillerinde doğrulama (is_verified) ve rol alanlarını güncelleyebilmesi
+DROP POLICY IF EXISTS "Admins can update profiles" ON public.profiles;
+CREATE POLICY "Admins can update profiles"
+ON public.profiles FOR UPDATE
+TO authenticated
+USING (public.is_admin_user())
+WITH CHECK (public.is_admin_user());
+
+-- Mevcut yetkili hesaplarda mavi tiki otomatik aktif et
+UPDATE public.profiles
+SET is_verified = true
+WHERE lower(trim(COALESCE(platform_role, ''))) IN ('super_admin', 'admin', 'founder', 'kurucu', 'moderator')
+  AND COALESCE(is_verified, false) = false;
+
 CREATE TABLE IF NOT EXISTS public.reports (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
   reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
@@ -2344,20 +2383,40 @@ DROP POLICY IF EXISTS "Users can view own reports or admins view all" ON public.
 CREATE POLICY "Users can view own reports or admins view all"
 ON public.reports FOR SELECT
 TO authenticated
-USING (auth.uid() = reporter_id OR public.is_admin_user());
+USING (auth.uid() = reporter_id OR public.is_staff_user());
 
 DROP POLICY IF EXISTS "Admins can update reports" ON public.reports;
 CREATE POLICY "Admins can update reports"
 ON public.reports FOR UPDATE
 TO authenticated
-USING (public.is_admin_user())
-WITH CHECK (public.is_admin_user());
+USING (public.is_staff_user())
+WITH CHECK (public.is_staff_user());
 
 DROP POLICY IF EXISTS "Admins can delete reports" ON public.reports;
 CREATE POLICY "Admins can delete reports"
 ON public.reports FOR DELETE
 TO authenticated
 USING (public.is_admin_user());
+
+-- Moderatör & Admin forum moderasyon yetkileri (sabitleme, kilitleme, silme)
+DROP POLICY IF EXISTS "Staff can moderate forum threads" ON public.forum_threads;
+CREATE POLICY "Staff can moderate forum threads"
+ON public.forum_threads FOR UPDATE
+TO authenticated
+USING (public.is_staff_user())
+WITH CHECK (public.is_staff_user());
+
+DROP POLICY IF EXISTS "Staff can delete forum threads" ON public.forum_threads;
+CREATE POLICY "Staff can delete forum threads"
+ON public.forum_threads FOR DELETE
+TO authenticated
+USING (public.is_staff_user());
+
+DROP POLICY IF EXISTS "Staff can delete forum replies" ON public.forum_replies;
+CREATE POLICY "Staff can delete forum replies"
+ON public.forum_replies FOR DELETE
+TO authenticated
+USING (public.is_staff_user());
 
 -- ============================================================================
 -- NOT: İlk kullanıcıyı süper yönetici yapmak için kullanıcı kayıt olduktan

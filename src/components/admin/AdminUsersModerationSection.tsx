@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Award,
+  BadgeCheck,
   BookOpen,
   Building2,
   Calendar,
@@ -39,6 +40,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
 import { GroupedCard } from '@/components/ui/grouped-list';
 import {
   Select,
@@ -81,6 +83,7 @@ export interface AdminProfileRow {
   skills?: string[] | null;
   social_links?: Record<string, string> | string | null;
   platform_role?: string | null;
+  is_verified?: boolean | null;
   karma_score?: number | null;
   kvkk_accepted_at?: string | null;
   terms_accepted_at?: string | null;
@@ -90,7 +93,7 @@ export interface AdminProfileRow {
 }
 
 export const ADMIN_PROFILE_SELECT =
-  'id, name, email, avatar_url, avatar, city, university, faculty, major, class_level, purpose, interests, skills, social_links, platform_role, karma_score, kvkk_accepted_at, terms_accepted_at, marketing_consent, created_at, updated_at';
+  'id, name, email, avatar_url, avatar, city, university, faculty, major, class_level, purpose, interests, skills, social_links, platform_role, is_verified, karma_score, kvkk_accepted_at, terms_accepted_at, marketing_consent, created_at, updated_at';
 
 interface AdminUsersModerationSectionProps {
   users: AdminProfileRow[];
@@ -98,10 +101,12 @@ interface AdminUsersModerationSectionProps {
   adminUsersCount: number;
   recent7DaysCount: number;
   loading: boolean;
+  canManageUsers: boolean;
   isSuperAdmin: boolean;
   currentProfileId?: string | null;
   actionLoadingId: string | null;
   onUpdateRole: (userId: string, newRole: string) => void;
+  onToggleVerified: (userId: string, nextVerified: boolean) => void;
   onDeleteUser: (user: AdminProfileRow) => void;
 }
 
@@ -167,8 +172,15 @@ function renderRoleBadge(role?: string | null) {
   }
   if (normalized === 'admin') {
     return (
-      <Badge variant="destructive" className="rounded-full">
+      <Badge className="rounded-full bg-blue-600 text-white font-semibold hover:bg-blue-700">
         Yönetici
+      </Badge>
+    );
+  }
+  if (normalized === 'moderator') {
+    return (
+      <Badge className="rounded-full bg-teal-600 text-white font-semibold hover:bg-teal-700">
+        Moderatör
       </Badge>
     );
   }
@@ -195,10 +207,12 @@ export function AdminUsersModerationSection({
   adminUsersCount,
   recent7DaysCount,
   loading,
+  canManageUsers,
   isSuperAdmin,
   currentProfileId,
   actionLoadingId,
   onUpdateRole,
+  onToggleVerified,
   onDeleteUser,
 }: AdminUsersModerationSectionProps) {
   const supabase = useMemo(() => createClient(), []);
@@ -389,7 +403,14 @@ export function AdminUsersModerationSection({
 
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-              <h4 className="text-base font-bold tracking-tight break-words">{displayName}</h4>
+              <h4 className="inline-flex items-center gap-1.5 text-base font-bold tracking-tight break-words">
+                <span>{displayName}</span>
+                <VerifiedBadge
+                  isVerified={u.is_verified}
+                  platformRole={u.platform_role}
+                  size="sm"
+                />
+              </h4>
               {renderRoleBadge(u.platform_role)}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
@@ -427,6 +448,73 @@ export function AdminUsersModerationSection({
             Profili Gör
           </Button>
         </div>
+
+        {/* Yetki & Mavi Tik Yönetimi (Yalnızca Admin / Super Admin) */}
+        {canManageUsers &&
+          !((u.platform_role || 'user').trim().toLowerCase() === 'super_admin' && !isSuperAdmin) && (
+            <div className="rounded-2xl border border-black/6 dark:border-white/10 bg-muted/25 p-3.5 space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Rütbe &amp; Doğrulama Yönetimi
+              </p>
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-muted-foreground shrink-0">Rol:</span>
+                  <Select
+                    disabled={actionLoadingId === u.id}
+                    value={
+                      (() => {
+                        const r = (u.platform_role || 'user').trim().toLowerCase();
+                        if (r === 'super_admin') return 'super_admin';
+                        if (r === 'admin') return 'admin';
+                        if (r === 'moderator') return 'moderator';
+                        if (r === 'viewer') return 'viewer';
+                        return 'user';
+                      })()
+                    }
+                    onValueChange={(val) => onUpdateRole(u.id, val || 'user')}
+                  >
+                    <SelectTrigger className="w-[175px] rounded-xl bg-background">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {isSuperAdmin && (
+                        <SelectItem value="super_admin">Süper Yönetici</SelectItem>
+                      )}
+                      <SelectItem value="admin">Yönetici (Admin)</SelectItem>
+                      <SelectItem value="moderator">Moderatör</SelectItem>
+                      <SelectItem value="user">Standart Kullanıcı</SelectItem>
+                      {(u.platform_role || '').trim().toLowerCase() === 'viewer' && (
+                        <SelectItem value="viewer">İzleyici (Viewer)</SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={u.is_verified ? 'secondary' : 'outline'}
+                  disabled={actionLoadingId === u.id}
+                  onClick={() => onToggleVerified(u.id, !Boolean(u.is_verified))}
+                  className={`gap-1.5 ${
+                    u.is_verified
+                      ? 'border border-sky-500/30 bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:text-sky-300'
+                      : ''
+                  }`}
+                >
+                  {actionLoadingId === u.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <BadgeCheck className="h-4 w-4 text-sky-500" aria-hidden="true" />
+                  )}
+                  <span>{u.is_verified ? 'Mavi Tiki Kaldır' : 'Mavi Tik Ver'}</span>
+                </Button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Moderatör veya Yönetici rolü atandığında mavi tik otomatik olarak etkinleştirilir.
+              </p>
+            </div>
+          )}
 
         {/* E-posta & Tarihler */}
         <GroupedCard>
@@ -628,7 +716,7 @@ export function AdminUsersModerationSection({
         <Card className="p-4 sm:p-5">
           <div className="flex items-center justify-between gap-3">
             <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground">Admin / Yönetici</p>
+              <p className="text-xs font-medium text-muted-foreground">Yetkili / Moderatör</p>
               <p className="text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">
                 {loading ? '—' : adminUsersCount.toLocaleString('tr-TR')}
               </p>
@@ -661,8 +749,8 @@ export function AdminUsersModerationSection({
             <div>
               <CardTitle className="tracking-tight">Kayıtlı Üyeler &amp; Rol Yönetimi</CardTitle>
               <CardDescription className="mt-1">
-                Rol Hiyerarşisi: Süper Yönetici (super_admin) &gt; Yönetici (admin) &gt; Standart
-                Kullanıcı (user) &gt; İzleyici (viewer).
+                Rol Hiyerarşisi: Süper Yönetici (super_admin) &gt; Yönetici (admin) &gt; Moderatör
+                (moderator) &gt; Standart Kullanıcı (user).
               </CardDescription>
             </div>
             <Badge variant="secondary" className="w-fit rounded-full tabular-nums">
@@ -794,7 +882,12 @@ export function AdminUsersModerationSection({
                             </Avatar>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 font-semibold tracking-tight text-foreground">
-                                <span className="truncate max-w-[160px]">{displayName}</span>
+                                <span className="truncate max-w-[150px]">{displayName}</span>
+                                <VerifiedBadge
+                                  isVerified={u.is_verified}
+                                  platformRole={u.platform_role}
+                                  size="xs"
+                                />
                                 {isTargetSuperAdmin && (
                                   <span title="Süper Yönetici">
                                     <Sparkles className="h-3.5 w-3.5 shrink-0 text-purple-600" />
@@ -841,7 +934,33 @@ export function AdminUsersModerationSection({
                               </span>
                             </Button>
 
-                            {cannotModify ? (
+                            {canManageUsers && !cannotModify && (
+                              <Button
+                                type="button"
+                                variant={u.is_verified ? 'secondary' : 'outline'}
+                                size="sm"
+                                disabled={actionLoadingId === u.id}
+                                onClick={() => onToggleVerified(u.id, !Boolean(u.is_verified))}
+                                aria-label={
+                                  u.is_verified
+                                    ? `${displayName} mavi tikini kaldır`
+                                    : `${displayName} kullanıcısına mavi tik ver`
+                                }
+                                title={u.is_verified ? 'Mavi Tiki Kaldır' : 'Mavi Tik Ver'}
+                                className={`gap-1 shrink-0 ${
+                                  u.is_verified
+                                    ? 'border border-sky-500/30 bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:text-sky-300'
+                                    : 'text-muted-foreground hover:text-sky-600'
+                                }`}
+                              >
+                                <BadgeCheck className="h-3.5 w-3.5 text-sky-500" aria-hidden="true" />
+                                <span className="hidden xl:inline">
+                                  {u.is_verified ? 'Onaylı' : 'Tik Ver'}
+                                </span>
+                              </Button>
+                            )}
+
+                            {!canManageUsers ? null : cannotModify ? (
                               <span className="inline-flex items-center gap-1 text-xs font-medium italic text-muted-foreground whitespace-nowrap">
                                 <ShieldAlert className="h-3.5 w-3.5" />
                                 Kilitli
@@ -854,9 +973,11 @@ export function AdminUsersModerationSection({
                                     ? 'super_admin'
                                     : normalizedRole === 'admin'
                                       ? 'admin'
-                                      : normalizedRole === 'viewer'
-                                        ? 'viewer'
-                                        : 'user'
+                                      : normalizedRole === 'moderator'
+                                        ? 'moderator'
+                                        : normalizedRole === 'viewer'
+                                          ? 'viewer'
+                                          : 'user'
                                 }
                                 onValueChange={(val) => onUpdateRole(u.id || '', val || 'user')}
                               >
@@ -868,8 +989,11 @@ export function AdminUsersModerationSection({
                                     <SelectItem value="super_admin">Süper Yönetici</SelectItem>
                                   )}
                                   <SelectItem value="admin">Yönetici (Admin)</SelectItem>
+                                  <SelectItem value="moderator">Moderatör</SelectItem>
                                   <SelectItem value="user">Standart Kullanıcı</SelectItem>
-                                  <SelectItem value="viewer">İzleyici (Viewer)</SelectItem>
+                                  {normalizedRole === 'viewer' && (
+                                    <SelectItem value="viewer">İzleyici (Viewer)</SelectItem>
+                                  )}
                                 </SelectContent>
                               </Select>
                             )}

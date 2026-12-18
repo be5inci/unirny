@@ -8,6 +8,7 @@ import * as z from 'zod';
 import { toast } from 'sonner';
 import { Loader2, UserRound } from 'lucide-react';
 import { getInitials } from '@/lib/avatar';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
 
 import dynamic from 'next/dynamic';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -103,7 +104,10 @@ export default function MatchingPage() {
       const creatorIds = Array.from(new Set(mData.map(m => m.creator_id).filter(Boolean)));
       const { data: profilesData } =
         creatorIds.length > 0
-          ? await supabase.from('profiles').select('id, name, avatar_url, avatar').in('id', creatorIds)
+          ? await supabase
+              .from('profiles')
+              .select('id, name, avatar_url, avatar, platform_role, is_verified')
+              .in('id', creatorIds)
           : { data: [] as any[] };
       
       const profileMap = new Map();
@@ -268,11 +272,17 @@ export default function MatchingPage() {
                       )}
                       <div className="min-w-0">
                         <CardTitle
-                          className={`text-xl truncate ${
+                          className={`flex items-center gap-1.5 text-xl ${
                             !isAnon ? 'group-hover:text-primary transition-colors' : ''
                           }`}
                         >
-                          {displayName}
+                          <span className="truncate">{displayName}</span>
+                          <VerifiedBadge
+                            isVerified={profile.is_verified}
+                            platformRole={profile.platform_role}
+                            isAnonymous={isAnon}
+                            size="sm"
+                          />
                         </CardTitle>
                         {!isAnon && profile.major && (
                           <CardDescription className="truncate">{profile.major}</CardDescription>
@@ -486,6 +496,12 @@ export default function MatchingPage() {
                               </AvatarFallback>
                             </Avatar>
                             <span className="group-hover:underline">{creatorName}</span>
+                            <VerifiedBadge
+                              isVerified={meetup.creator?.is_verified}
+                              platformRole={meetup.creator?.platform_role}
+                              isAnonymous={isCreatorAnon}
+                              size="xs"
+                            />
                           </Link>
                         )}
                       </CardDescription>

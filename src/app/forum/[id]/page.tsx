@@ -32,7 +32,8 @@ import { GroupedCard, GroupedRow } from '@/components/ui/grouped-list';
 import { FileAttachmentCard } from '@/components/forum/FileAttachmentCard';
 import { ImageLightbox } from '@/components/forum/ImageLightbox';
 import { ReportModal, type ReportModalTarget } from '@/components/common/ReportModal';
-import { isAdminPlatformRole } from '@/lib/reports';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
+import { isStaffPlatformRole } from '@/lib/reports';
 import {
   ReplyComposer,
   type ReplyComposerSubmitPayload,
@@ -196,22 +197,24 @@ export default function ForumThreadDetailPage() {
         uid
           ? supabase
               .from('profiles')
-              .select('id, name, avatar_url, university, department, platform_role')
+              .select('id, name, avatar_url, university, department, platform_role, is_verified')
               .eq('id', uid)
               .maybeSingle()
           : Promise.resolve({ data: null, error: null }),
       ]);
 
       if (myProfileRes.data) {
-        const myProf = myProfileRes.data as ForumAuthorProfile & { platform_role?: string | null };
+        const myProf = myProfileRes.data as ForumAuthorProfile;
         setCurrentUserProfile({
           id: myProf.id,
           name: myProf.name,
           avatar_url: myProf.avatar_url,
           university: myProf.university,
           department: myProf.department,
+          platform_role: myProf.platform_role,
+          is_verified: myProf.is_verified,
         });
-        setIsAdmin(isAdminPlatformRole(myProf.platform_role));
+        setIsAdmin(isStaffPlatformRole(myProf.platform_role));
       } else {
         setCurrentUserProfile(null);
         setIsAdmin(false);
@@ -250,7 +253,7 @@ export default function ForumThreadDetailPage() {
         authorIdList.length > 0
           ? supabase
               .from('profiles')
-              .select('id, name, avatar_url, university, department')
+              .select('id, name, avatar_url, university, department, platform_role, is_verified')
               .in('id', authorIdList)
           : Promise.resolve({ data: [] as ForumAuthorProfile[], error: null }),
       ]);
@@ -663,9 +666,15 @@ export default function ForumThreadDetailPage() {
                   {!reply.is_anonymous && reply.author_id ? (
                     <Link
                       href={`/users/${reply.author_id}`}
-                      className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
+                      className="inline-flex items-center gap-1 font-semibold tracking-tight text-foreground hover:text-primary transition-colors min-w-0"
                     >
-                      {replyAuthorName}
+                      <span className="truncate">{replyAuthorName}</span>
+                      <VerifiedBadge
+                        isVerified={reply.author?.is_verified}
+                        platformRole={reply.author?.platform_role}
+                        isAnonymous={reply.is_anonymous}
+                        size="xs"
+                      />
                     </Link>
                   ) : (
                     <span className="font-semibold tracking-tight text-foreground">
@@ -933,9 +942,15 @@ export default function ForumThreadDetailPage() {
                   {!thread.is_anonymous && thread.author_id ? (
                     <Link
                       href={`/users/${thread.author_id}`}
-                      className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
+                      className="inline-flex items-center gap-1 font-semibold tracking-tight text-foreground hover:text-primary transition-colors min-w-0"
                     >
-                      {threadAuthorName}
+                      <span className="truncate">{threadAuthorName}</span>
+                      <VerifiedBadge
+                        isVerified={thread.author?.is_verified}
+                        platformRole={thread.author?.platform_role}
+                        isAnonymous={thread.is_anonymous}
+                        size="sm"
+                      />
                     </Link>
                   ) : (
                     <span className="font-semibold tracking-tight text-foreground">

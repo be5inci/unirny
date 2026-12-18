@@ -13,6 +13,8 @@ export interface ForumAuthorProfile {
   avatar_url?: string | null;
   university?: string | null;
   department?: string | null;
+  platform_role?: string | null;
+  is_verified?: boolean | null;
 }
 
 export interface ForumThread {

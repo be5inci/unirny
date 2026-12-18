@@ -36,6 +36,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
 
 interface MiniProfile {
   id: string;
@@ -43,6 +44,8 @@ interface MiniProfile {
   email?: string | null;
   avatar_url?: string | null;
   avatar?: string | null;
+  platform_role?: string | null;
+  is_verified?: boolean | null;
 }
 
 interface ResolvedTargetInfo {
@@ -157,7 +160,7 @@ export function AdminReportsTab({
           profileIds.size > 0
             ? supabase
                 .from('profiles')
-                .select('id, name, email, avatar_url, avatar')
+                .select('id, name, email, avatar_url, avatar, platform_role, is_verified')
                 .in('id', Array.from(profileIds))
             : Promise.resolve({ data: [] as MiniProfile[], error: null }),
           threadIds.size > 0
@@ -626,9 +629,14 @@ export function AdminReportsTab({
                             </p>
                             <Link
                               href={`/users/${report.reporter_id}`}
-                              className="block truncate text-sm font-semibold tracking-tight text-foreground hover:text-primary transition-colors"
+                              className="inline-flex items-center gap-1 max-w-full text-sm font-semibold tracking-tight text-foreground hover:text-primary transition-colors"
                             >
-                              {reporterName}
+                              <span className="truncate">{reporterName}</span>
+                              <VerifiedBadge
+                                isVerified={report.reporter?.is_verified}
+                                platformRole={report.reporter?.platform_role}
+                                size="xs"
+                              />
                             </Link>
                             {report.reporter?.email && (
                               <p className="truncate text-[11px] text-muted-foreground">

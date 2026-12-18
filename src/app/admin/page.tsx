@@ -11,7 +11,11 @@ import {
   AdminUsersModerationSection,
   type AdminProfileRow,
 } from '@/components/admin/AdminUsersModerationSection';
-import { isAdminPlatformRole, normalizePlatformRole } from '@/lib/reports';
+import {
+  isAdminPlatformRole,
+  isStaffPlatformRole,
+  normalizePlatformRole,
+} from '@/lib/reports';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -29,6 +33,7 @@ import {
   Plus, 
   Eye, 
   EyeOff,
+  Shield,
   ShieldAlert,
   Sparkles,
   QrCode,
@@ -49,6 +54,13 @@ const PollsGiveawaysTab = dynamic(
 );
 const AdminReportsTab = dynamic(
   () => import('@/components/admin/AdminReportsTab').then((mod) => mod.AdminReportsTab),
+  { ssr: false }
+);
+const AdminForumModerationCard = dynamic(
+  () =>
+    import('@/components/admin/AdminForumModerationCard').then(
+      (mod) => mod.AdminForumModerationCard
+    ),
   { ssr: false }
 );
 
@@ -81,8 +93,11 @@ export default function AdminPage() {
   const isSuperAdmin =
     normalizePlatformRole(profile?.platform_role) === 'super_admin' ||
     normalizePlatformRole(currentUserRole) === 'super_admin';
-  const hasAdminAccess =
+  const isFullAdmin =
     isAdminPlatformRole(profile?.platform_role) || isAdminPlatformRole(currentUserRole);
+  const hasStaffAccess =
+    isStaffPlatformRole(profile?.platform_role) || isStaffPlatformRole(currentUserRole);
+  const isModeratorOnly = hasStaffAccess && !isFullAdmin;
 
   // Announcement Form State
   const [newAnnouncement, setNewAnnouncement] = useState({ 
@@ -139,9 +154,9 @@ export default function AdminPage() {
         console.log('Admin Auth Check - Profile Data:', data);
         console.log('Admin Auth Check - Error:', error);
 
-        const canAccessAdmin = isAdminPlatformRole(data?.platform_role);
+        const canAccessPanel = isStaffPlatformRole(data?.platform_role);
 
-        if (!canAccessAdmin) {
+        if (!canAccessPanel) {
           // router.push('/');
           setProfile(null);
           setCurrentUserRole(null);
@@ -175,7 +190,7 @@ export default function AdminPage() {
       supabase
         .from('profiles')
         .select('id', { count: 'exact', head: true })
-        .or('platform_role.ilike.admin,platform_role.ilike.super_admin,platform_role.ilike.founder,platform_role.ilike.kurucu'),
+        .or('platform_role.ilike.admin,platform_role.ilike.super_admin,platform_role.ilike.founder,platform_role.ilike.kurucu,platform_role.ilike.moderator'),
       supabase
         .from('profiles')
         .select('id', { count: 'exact', head: true })
@@ -206,7 +221,7 @@ export default function AdminPage() {
       setTotalUsersCount(totalCount ?? usersData.length);
       setAdminUsersCount(
         adminsRes.count ??
-          usersData.filter((u) => isAdminPlatformRole(u.platform_role)).length
+          usersData.filter((u) => isStaffPlatformRole(u.platform_role)).length
       );
       setRecent7DaysCount(
         recentRes.count ??
@@ -221,10 +236,28 @@ export default function AdminPage() {
     await fetchProfilesWithStats();
   }
 
-  // 2. Admin Verilerini Yükleme
+  // 2. Admin / Moderatör Verilerini Yükleme
   async function loadData() {
     setLoading(true);
     try {
+      if (!isFullAdmin) {
+        const [{ data: projectsData }, { count: pendingReportsTotal }] = await Promise.all([
+          supabase
+            .from('projects')
+            .select('id, title, summary, status, created_at')
+            .order('created_at', { ascending: false })
+            .limit(50),
+          supabase
+            .from('reports')
+            .select('id', { count: 'exact', head: true })
+            .eq('status', 'pending'),
+        ]);
+
+        if (projectsData) setProjects(projectsData);
+        if (typeof pendingReportsTotal === 'number') setPendingReportsCount(pendingReportsTotal);
+        return;
+      }
+
       const [
         { data: annData },
         { data: showcaseData },
@@ -294,10 +327,10 @@ export default function AdminPage() {
   }
 
   useEffect(() => {
-    if (!isLoadingProfile && profile && !authError && hasAdminAccess) {
+    if (!isLoadingProfile && profile && !authError && hasStaffAccess) {
       loadData();
     }
-  }, [isLoadingProfile, profile, authError, hasAdminAccess]);
+  }, [isLoadingProfile, profile, authError, hasStaffAccess, isFullAdmin]);
 
   // --- 1. Showcase Actions (Neler Yaptık) ---
   const handleCreateShowcase = async (e: React.FormEvent) => {
@@ -458,8 +491,13 @@ export default function AdminPage() {
     setActionLoadingId(null);
   };
 
-  // --- 4. Moderation Actions (Rol Hiyerarşisi: super_admin > admin > user > viewer) ---
+  // --- 4. Moderation Actions (Rol Hiyerarşisi: super_admin > admin > moderator > user) ---
   const handleUpdateRole = async (userId: string, newRole: string) => {
+    if (!isFullAdmin) {
+      toast.error('Kullanıcı rollerini yalnızca yöneticiler değiştirebilir.');
+      return;
+    }
+
     if (!userId) {
       toast.error('Geçersiz kullanıcı kimliği.');
       return;
@@ -485,27 +523,91 @@ export default function AdminPage() {
       return;
     }
 
+    const shouldAutoVerify = ['moderator', 'admin', 'super_admin'].includes(normalizedNewRole);
+
     setActionLoadingId(userId);
     try {
-      const { error } = await supabase.rpc('update_user_platform_role', {
+      const { error: rpcError } = await supabase.rpc('update_user_platform_role', {
         target_user_id: userId,
-        new_role: newRole,
+        new_role: normalizedNewRole,
       });
 
-      if (error) {
-        toast.error('Rol güncellenemedi: ' + error.message);
-        return;
+      if (rpcError) {
+        // Eski RPC 'moderator' değerini tanımıyorsa doğrudan profiles update fallback'i dene
+        const { error: directError } = await supabase
+          .from('profiles')
+          .update({
+            platform_role: normalizedNewRole,
+            ...(shouldAutoVerify ? { is_verified: true } : {}),
+          })
+          .eq('id', userId);
+
+        if (directError) {
+          toast.error('Rol güncellenemedi: ' + (directError.message || rpcError.message));
+          return;
+        }
+      } else if (shouldAutoVerify) {
+        await supabase
+          .from('profiles')
+          .update({ is_verified: true })
+          .eq('id', userId);
       }
 
       setUsers(prevUsers =>
         prevUsers.map(u =>
-          u.id === userId ? { ...u, platform_role: newRole } : u
+          u.id === userId
+            ? {
+                ...u,
+                platform_role: normalizedNewRole,
+                ...(shouldAutoVerify ? { is_verified: true } : {}),
+              }
+            : u
         )
       );
-      toast.success('Kullanıcı rolü güncellendi.');
+      toast.success(
+        shouldAutoVerify
+          ? 'Kullanıcı rolü güncellendi ve mavi tik otomatik aktif edildi.'
+          : 'Kullanıcı rolü güncellendi.'
+      );
       await fetchUsers();
     } catch (err: any) {
       toast.error('Rol güncellenemedi: ' + (err?.message || 'Bilinmeyen bir hata oluştu.'));
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  // --- 4.1. Mavi Tik Ver / Kaldır (Yalnızca Admin / Super Admin) ---
+  const handleToggleVerified = async (userId: string, nextVerified: boolean) => {
+    if (!isFullAdmin) {
+      toast.error('Mavi tik yetkisi yalnızca yöneticilere aittir.');
+      return;
+    }
+
+    const targetUser = users.find((u) => u.id === userId);
+    if (normalizePlatformRole(targetUser?.platform_role) === 'super_admin' && !isSuperAdmin) {
+      toast.error('Normal yöneticiler süper yöneticinin doğrulama durumunu değiştiremez.');
+      return;
+    }
+
+    setActionLoadingId(userId);
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ is_verified: nextVerified })
+        .eq('id', userId);
+
+      if (error) {
+        toast.error('Doğrulama durumu güncellenemedi: ' + error.message);
+        return;
+      }
+
+      setUsers((prevUsers) =>
+        prevUsers.map((u) => (u.id === userId ? { ...u, is_verified: nextVerified } : u))
+      );
+      toast.success(nextVerified ? 'Kullanıcıya mavi tik verildi.' : 'Kullanıcının mavi tiki kaldırıldı.');
+    } catch (err: any) {
+      toast.error('Doğrulama durumu güncellenemedi: ' + (err?.message || 'Bilinmeyen hata'));
     } finally {
       setActionLoadingId(null);
     }
@@ -624,51 +726,87 @@ export default function AdminPage() {
     <div className="container mx-auto px-4 py-8 max-w-6xl space-y-8">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-bold tracking-tight">Yönetici Paneli</h1>
-            {isSuperAdmin && (
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="text-3xl font-bold tracking-tight">
+              {isModeratorOnly ? 'Moderasyon Paneli' : 'Yönetici Paneli'}
+            </h1>
+            {isSuperAdmin ? (
               <Badge className="bg-purple-600 text-white flex items-center gap-1 font-semibold">
                 <Sparkles className="w-3 h-3" />
                 Süper Yönetici
               </Badge>
+            ) : isModeratorOnly ? (
+              <Badge className="bg-teal-600 text-white flex items-center gap-1 font-semibold">
+                <Shield className="w-3 h-3" />
+                Moderatör
+              </Badge>
+            ) : (
+              <Badge className="bg-blue-600 text-white flex items-center gap-1 font-semibold">
+                <Shield className="w-3 h-3" />
+                Yönetici
+              </Badge>
             )}
           </div>
           <p className="text-muted-foreground mt-1">
-            Platform içeriklerini yönetin, kullanıcı yetkilerini düzenleyin ve topluluk başvurularını değerlendirin.
+            {isModeratorOnly
+              ? 'Şikayetleri inceleyin, forum konularını ve topluluk içeriklerini modere edin.'
+              : 'Platform içeriklerini yönetin, kullanıcı yetkilerini düzenleyin ve topluluk başvurularını değerlendirin.'}
           </p>
         </div>
       </div>
 
-      <Tabs defaultValue="content" className="w-full">
+      <Tabs
+        key={isModeratorOnly ? 'moderator-tabs' : 'admin-tabs'}
+        defaultValue={isModeratorOnly ? 'reports' : 'content'}
+        className="w-full"
+      >
         <div className="w-full overflow-x-auto pb-1">
-          <TabsList className={`inline-flex sm:grid w-max sm:w-full h-11 sm:h-10 ${isSuperAdmin ? 'sm:max-w-5xl sm:grid-cols-6' : 'sm:max-w-4xl sm:grid-cols-5'}`}>
-            <TabsTrigger value="content" className="px-3">Vitrin &amp; İçerik</TabsTrigger>
-            <TabsTrigger value="moderation" className="px-3">Üye &amp; Moderasyon</TabsTrigger>
-            <TabsTrigger value="reports" className="flex items-center gap-1.5 px-3">
-              <Flag className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Şikayetler</span>
-              {pendingReportsCount > 0 && (
-                <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
-                  {pendingReportsCount}
-                </span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger value="communities" className="px-3">Topluluklar ({groups.filter(g => g.status === 'pending').length})</TabsTrigger>
-            <TabsTrigger value="qr" className="flex items-center gap-1.5 px-3">
-              <QrCode className="w-3.5 h-3.5" />
-              Junior Night QR
-            </TabsTrigger>
-            {isSuperAdmin && (
-              <TabsTrigger value="about" className="px-3 data-[state=active]:bg-purple-600 data-[state=active]:text-white font-medium">
-                Hakkımızda
+          {isModeratorOnly ? (
+            <TabsList className="inline-flex sm:grid w-max sm:w-full h-11 sm:h-10 sm:max-w-lg sm:grid-cols-2">
+              <TabsTrigger value="reports" className="flex items-center gap-1.5 px-4">
+                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Şikayetler</span>
+                {pendingReportsCount > 0 && (
+                  <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                    {pendingReportsCount}
+                  </span>
+                )}
               </TabsTrigger>
-            )}
-          </TabsList>
+              <TabsTrigger value="moderation-content" className="px-4">
+                Forum &amp; İçerik Moderasyonu
+              </TabsTrigger>
+            </TabsList>
+          ) : (
+            <TabsList className={`inline-flex sm:grid w-max sm:w-full h-11 sm:h-10 ${isSuperAdmin ? 'sm:max-w-5xl sm:grid-cols-6' : 'sm:max-w-4xl sm:grid-cols-5'}`}>
+              <TabsTrigger value="content" className="px-3">Vitrin &amp; İçerik</TabsTrigger>
+              <TabsTrigger value="moderation" className="px-3">Üye &amp; Moderasyon</TabsTrigger>
+              <TabsTrigger value="reports" className="flex items-center gap-1.5 px-3">
+                <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Şikayetler</span>
+                {pendingReportsCount > 0 && (
+                  <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                    {pendingReportsCount}
+                  </span>
+                )}
+              </TabsTrigger>
+              <TabsTrigger value="communities" className="px-3">Topluluklar ({groups.filter(g => g.status === 'pending').length})</TabsTrigger>
+              <TabsTrigger value="qr" className="flex items-center gap-1.5 px-3">
+                <QrCode className="w-3.5 h-3.5" />
+                Junior Night QR
+              </TabsTrigger>
+              {isSuperAdmin && (
+                <TabsTrigger value="about" className="px-3 data-[state=active]:bg-purple-600 data-[state=active]:text-white font-medium">
+                  Hakkımızda
+                </TabsTrigger>
+              )}
+            </TabsList>
+          )}
         </div>
         
         {/* ======================================================== */}
-        {/* 1. VİTRİN & İÇERİK YÖNETİMİ SEKMESİ                     */}
+        {/* 1. VİTRİN & İÇERİK YÖNETİMİ SEKMESİ (YALNIZCA ADMIN)    */}
         {/* ======================================================== */}
+        {isFullAdmin && (
         <TabsContent value="content" className="mt-6 space-y-8">
           <Tabs defaultValue="showcase" className="w-full">
             <div className="w-full overflow-x-auto pb-1">
@@ -1107,10 +1245,12 @@ export default function AdminPage() {
             </TabsContent>
           </Tabs>
         </TabsContent>
+        )}
 
         {/* ======================================================== */}
-        {/* 2. ÜYE & MODERASYON SEKMESİ                              */}
+        {/* 2. ÜYE & MODERASYON SEKMESİ (ADMIN)                      */}
         {/* ======================================================== */}
+        {isFullAdmin && (
         <TabsContent value="moderation" className="mt-6 space-y-8">
           <AdminUsersModerationSection
             users={users}
@@ -1118,12 +1258,16 @@ export default function AdminPage() {
             adminUsersCount={adminUsersCount}
             recent7DaysCount={recent7DaysCount}
             loading={loading}
+            canManageUsers={isFullAdmin}
             isSuperAdmin={isSuperAdmin}
             currentProfileId={profile?.id}
             actionLoadingId={actionLoadingId}
             onUpdateRole={handleUpdateRole}
+            onToggleVerified={handleToggleVerified}
             onDeleteUser={handleDeleteUser}
           />
+
+          <AdminForumModerationCard />
 
           <Card>
             <CardHeader>
@@ -1152,6 +1296,49 @@ export default function AdminPage() {
             </CardContent>
           </Card>
         </TabsContent>
+        )}
+
+        {/* ======================================================== */}
+        {/* 2.2 MODERATÖR İÇİN FORUM & İÇERİK MODERASYONU            */}
+        {/* ======================================================== */}
+        {isModeratorOnly && (
+          <TabsContent value="moderation-content" className="mt-6 space-y-8">
+            <AdminForumModerationCard />
+
+            <Card className="rounded-2xl">
+              <CardHeader>
+                <CardTitle>Proje Moderasyonu</CardTitle>
+                <CardDescription>
+                  Sistemdeki projeleri inceleyebilir ve topluluk kurallarına aykırı olanları kaldırabilirsiniz.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {loading ? (
+                  <p className="text-sm text-muted-foreground">Yükleniyor...</p>
+                ) : projects.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Proje bulunmuyor.</p>
+                ) : (
+                  <div className="grid md:grid-cols-2 gap-4">
+                    {projects.map((p) => (
+                      <Card key={p.id} className="rounded-2xl border-red-100 dark:border-red-900/30">
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-lg">{p.title}</CardTitle>
+                          <CardDescription className="line-clamp-1">{p.summary}</CardDescription>
+                        </CardHeader>
+                        <CardFooter className="pt-2 justify-end">
+                          <Button variant="destructive" size="sm" onClick={() => handleDeleteProject(p.id)}>
+                            <Trash2 className="w-4 h-4 mr-2" />
+                            Projeyi Sil
+                          </Button>
+                        </CardFooter>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
 
         {/* ======================================================== */}
         {/* 2.5 ŞİKAYETLER SEKMESİ                                   */}
@@ -1164,8 +1351,9 @@ export default function AdminPage() {
         </TabsContent>
 
         {/* ======================================================== */}
-        {/* 3. TOPLULUKLAR SEKMESİ                                   */}
+        {/* 3. TOPLULUKLAR SEKMESİ (YALNIZCA ADMIN)                  */}
         {/* ======================================================== */}
+        {isFullAdmin && (
         <TabsContent value="communities" className="mt-6 space-y-6">
           <Card>
             <CardHeader>
@@ -1250,13 +1438,16 @@ export default function AdminPage() {
             </CardContent>
           </Card>
         </TabsContent>
+        )}
 
         {/* ======================================================== */}
-        {/* 4. JUNIOR NIGHT QR & POSTER TAKİBİ SEKMESİ               */}
+        {/* 4. JUNIOR NIGHT QR & POSTER TAKİBİ SEKMESİ (ADMIN)       */}
         {/* ======================================================== */}
+        {isFullAdmin && (
         <TabsContent value="qr" className="mt-6">
           <JuniorNightQrTab />
         </TabsContent>
+        )}
 
         {/* ======================================================== */}
         {/* 5. HAKKIMIZDA YÖNETİMİ SEKMESİ (SADECE SUPER ADMIN)      */}

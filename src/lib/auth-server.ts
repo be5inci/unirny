@@ -1,6 +1,6 @@
 import { cache } from 'react';
 import { createClient } from '@/utils/supabase/server';
-import { isAdminPlatformRole } from '@/lib/reports';
+import { isAdminPlatformRole, isStaffPlatformRole } from '@/lib/reports';
 
 export const getServerAuthContext = cache(async () => {
   const supabase = await createClient();
@@ -9,7 +9,12 @@ export const getServerAuthContext = cache(async () => {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return { user: null, platformRole: null as string | null, isAdmin: false };
+    return {
+      user: null,
+      platformRole: null as string | null,
+      isAdmin: false,
+      isStaff: false,
+    };
   }
 
   const { data: profile } = await supabase
@@ -20,6 +25,7 @@ export const getServerAuthContext = cache(async () => {
 
   const platformRole = (profile?.platform_role || 'user').trim();
   const isAdmin = isAdminPlatformRole(platformRole);
+  const isStaff = isStaffPlatformRole(platformRole);
 
-  return { user, platformRole, isAdmin };
+  return { user, platformRole, isAdmin, isStaff };
 });

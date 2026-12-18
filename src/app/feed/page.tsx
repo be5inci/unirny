@@ -33,7 +33,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ReportModal, type ReportModalTarget } from '@/components/common/ReportModal';
-import { isAdminPlatformRole } from '@/lib/reports';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
+import { isStaffPlatformRole } from '@/lib/reports';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -181,7 +182,7 @@ function FeedContent() {
       ] = await Promise.all([
         supabase
           .from('profiles')
-          .select('id, name, avatar, faculty, university, platform_role')
+          .select('id, name, avatar, avatar_url, faculty, university, platform_role, is_verified')
           .eq('id', authUser.id)
           .single(),
         supabase
@@ -315,7 +316,7 @@ function FeedContent() {
       authorIds.size > 0
         ? supabase
             .from('profiles')
-            .select('id, name, avatar, faculty, university')
+            .select('id, name, avatar, avatar_url, faculty, university, platform_role, is_verified')
             .in('id', Array.from(authorIds))
         : Promise.resolve({ data: [] as any[] }),
       pollIds.length > 0
@@ -763,14 +764,23 @@ function FeedContent() {
                         Süper
                       </Badge>
                     ) : profile.platform_role === 'admin' ? (
-                      <Badge className="absolute -bottom-1 -right-1 bg-red-600 text-[10px] px-1.5 py-0 h-4 border-2 border-background font-semibold">
+                      <Badge className="absolute -bottom-1 -right-1 bg-blue-600 text-[10px] px-1.5 py-0 h-4 border-2 border-background font-semibold">
                         Admin
+                      </Badge>
+                    ) : profile.platform_role === 'moderator' ? (
+                      <Badge className="absolute -bottom-1 -right-1 bg-teal-600 text-[10px] px-1.5 py-0 h-4 border-2 border-background font-semibold">
+                        Mod
                       </Badge>
                     ) : null}
                   </div>
 
-                  <h3 className="font-bold text-base text-foreground leading-snug">
-                    {profile.name || user.email?.split('@')[0]}
+                  <h3 className="inline-flex items-center justify-center gap-1 font-bold text-base text-foreground leading-snug">
+                    <span>{profile.name || user.email?.split('@')[0]}</span>
+                    <VerifiedBadge
+                      isVerified={profile.is_verified}
+                      platformRole={profile.platform_role}
+                      size="sm"
+                    />
                   </h3>
                   <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
                     {profile.title || profile.faculty || profile.university || 'Öğrenci'}
@@ -1146,9 +1156,15 @@ function FeedContent() {
                             {!isAnon && post.author_id ? (
                               <Link
                                 href={`/users/${post.author_id}`}
-                                className="truncate max-w-full hover:text-primary transition-colors"
+                                className="inline-flex items-center gap-1 min-w-0 max-w-full hover:text-primary transition-colors"
                               >
-                                {authorName}
+                                <span className="truncate">{authorName}</span>
+                                <VerifiedBadge
+                                  isVerified={post.author?.is_verified}
+                                  platformRole={post.author?.platform_role}
+                                  isAnonymous={isAnon}
+                                  size="xs"
+                                />
                               </Link>
                             ) : (
                               <span className="truncate max-w-full">{authorName}</span>
@@ -1202,7 +1218,7 @@ function FeedContent() {
                             Şikayet Et
                           </DropdownMenuItem>
                           {(user?.id === post.author_id ||
-                            isAdminPlatformRole(currentUserRole)) &&
+                            isStaffPlatformRole(currentUserRole)) &&
                             currentUserRole !== 'viewer' && (
                               <>
                                 <DropdownMenuSeparator />
@@ -1339,9 +1355,15 @@ function FeedContent() {
                                     {!commentIsAnon ? (
                                       <Link
                                         href={`/users/${commentAuthorId}`}
-                                        className="truncate hover:text-primary transition-colors"
+                                        className="inline-flex items-center gap-1 min-w-0 hover:text-primary transition-colors"
                                       >
-                                        {comment.author?.name || 'Üye'}
+                                        <span className="truncate">{comment.author?.name || 'Üye'}</span>
+                                        <VerifiedBadge
+                                          isVerified={comment.author?.is_verified}
+                                          platformRole={comment.author?.platform_role}
+                                          isAnonymous={commentIsAnon}
+                                          size="xs"
+                                        />
                                       </Link>
                                     ) : (
                                       <span className="truncate">Anonim</span>

@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { GroupedCard, GroupedRow } from '@/components/ui/grouped-list';
 import { ReportModal } from '@/components/common/ReportModal';
+import { VerifiedBadge } from '@/components/common/VerifiedBadge';
 import { getInitials } from '@/lib/avatar';
 import { triggerHaptic } from '@/lib/confetti';
 import {
@@ -104,7 +105,7 @@ export default function UserProfilePage() {
         supabase
           .from('profiles')
           .select(
-            'id, name, avatar_url, avatar, university, faculty, major, class_level, city, karma_score, interests, created_at'
+            'id, name, avatar_url, avatar, university, faculty, major, class_level, city, karma_score, interests, platform_role, is_verified, created_at'
           )
           .eq('id', targetUserId)
           .maybeSingle(),
@@ -319,7 +320,14 @@ export default function UserProfilePage() {
 
             <div className="flex-1 text-center sm:text-left min-w-0 space-y-1">
               <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
-                <h1 className="text-2xl font-bold tracking-tight break-words">{displayName}</h1>
+                <h1 className="inline-flex items-center gap-1.5 text-2xl font-bold tracking-tight break-words">
+                  <span>{displayName}</span>
+                  <VerifiedBadge
+                    isVerified={profile.is_verified}
+                    platformRole={profile.platform_role}
+                    size="md"
+                  />
+                </h1>
                 {!isOwnProfile && isMutualFollow && (
                   <Badge
                     variant="secondary"

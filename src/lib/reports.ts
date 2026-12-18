@@ -1,4 +1,11 @@
 export const ADMIN_PLATFORM_ROLES = ['admin', 'super_admin', 'founder', 'kurucu'] as const;
+export const STAFF_PLATFORM_ROLES = [
+  'admin',
+  'super_admin',
+  'founder',
+  'kurucu',
+  'moderator',
+] as const;
 
 export function normalizePlatformRole(role?: string | null): string {
   return (role || '').trim().toLowerCase();
@@ -7,6 +14,22 @@ export function normalizePlatformRole(role?: string | null): string {
 export function isAdminPlatformRole(role?: string | null): boolean {
   const normalized = normalizePlatformRole(role);
   return (ADMIN_PLATFORM_ROLES as readonly string[]).includes(normalized);
+}
+
+export function isStaffPlatformRole(role?: string | null): boolean {
+  const normalized = normalizePlatformRole(role);
+  return (STAFF_PLATFORM_ROLES as readonly string[]).includes(normalized);
+}
+
+export function isModeratorPlatformRole(role?: string | null): boolean {
+  return normalizePlatformRole(role) === 'moderator';
+}
+
+export function isAccountVerified(
+  isVerified?: boolean | null,
+  platformRole?: string | null
+): boolean {
+  return Boolean(isVerified) || isStaffPlatformRole(platformRole);
 }
 
 export type ReportTargetType = 'post' | 'forum_thread' | 'forum_reply' | 'user' | 'other';
