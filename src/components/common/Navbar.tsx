@@ -32,6 +32,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -88,32 +89,52 @@ export function Navbar() {
   const router = useRouter();
 
   const [authState, setAuthState] = useState<CachedNavAuth>(navAuthCache);
+  const [mounted, setMounted] = useState(false);
   const [pinnedHrefs, setPinnedHrefs] = useState<string[]>(DEFAULT_PINNED_HREFS);
 
   // SSR hydration uyarısı olmaması için kullanıcı sabitleme tercihini client mount sonrası yükle
   useEffect(() => {
+    setMounted(true);
+    if (typeof window === 'undefined') return;
+
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return;
+
+      if (!Array.isArray(parsed)) {
+        window.localStorage.removeItem(STORAGE_KEY);
+        return;
+      }
 
       const sanitized = Array.from(
         new Set(
-          parsed.filter((href): href is string => typeof href === 'string' && VALID_HREF_SET.has(href))
+          parsed.filter(
+            (href): href is string => typeof href === 'string' && VALID_HREF_SET.has(href)
+          )
         )
       ).slice(0, MAX_PINNED_LINKS);
 
       setPinnedHrefs(sanitized);
     } catch {
-      // Bozuk localStorage kaydı varsa varsayılanlarla devam et
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Sessizce geç
+      }
+      setPinnedHrefs(DEFAULT_PINNED_HREFS);
     }
   }, []);
 
   const persistPinnedHrefs = (next: string[]) => {
-    setPinnedHrefs(next);
+    const cleanHrefs = Array.from(
+      new Set(next.filter((href) => typeof href === 'string' && VALID_HREF_SET.has(href)))
+    ).slice(0, MAX_PINNED_LINKS);
+
+    setPinnedHrefs(cleanHrefs);
+    if (typeof window === 'undefined') return;
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cleanHrefs));
     } catch {
       // Depolama dolu/engelli ise sessizce geç
     }
@@ -145,10 +166,12 @@ export function Navbar() {
 
   const handleResetPinned = () => {
     setPinnedHrefs(DEFAULT_PINNED_HREFS);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Sessizce geç
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // Sessizce geç
+      }
     }
     triggerHaptic(8);
     toast.success('Üst menü varsayılanlara sıfırlandı');
@@ -231,11 +254,13 @@ export function Navbar() {
     router.refresh();
   };
 
-  const pinnedLinks = pinnedHrefs
+  const effectivePinnedHrefs = mounted ? pinnedHrefs : DEFAULT_PINNED_HREFS;
+
+  const pinnedLinks = effectivePinnedHrefs
     .map((href) => ALL_NAV_LINKS.find((item) => item.href === href))
     .filter((item): item is NavLinkItem => Boolean(item));
 
-  const unpinnedLinks = ALL_NAV_LINKS.filter((item) => !pinnedHrefs.includes(item.href));
+  const unpinnedLinks = ALL_NAV_LINKS.filter((item) => !effectivePinnedHrefs.includes(item.href));
 
   const isMoreActive = unpinnedLinks.some((item) =>
     item.href === '/'
@@ -244,8 +269,8 @@ export function Navbar() {
   );
 
   const isDefaultOrder =
-    pinnedHrefs.length === DEFAULT_PINNED_HREFS.length &&
-    pinnedHrefs.every((href, idx) => href === DEFAULT_PINNED_HREFS[idx]);
+    effectivePinnedHrefs.length === DEFAULT_PINNED_HREFS.length &&
+    effectivePinnedHrefs.every((href, idx) => href === DEFAULT_PINNED_HREFS[idx]);
 
   return (
     <nav className="sticky top-0 z-40 border-b border-black/5 dark:border-white/10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -307,107 +332,118 @@ export function Navbar() {
                 sideOffset={8}
                 className="w-64 rounded-2xl border border-black/8 dark:border-white/10 p-1.5 shadow-xl"
               >
-                <DropdownMenuLabel className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <span>Diğer Sayfalar</span>
-                  <span className="tabular-nums font-medium normal-case">
-                    Sabit: {pinnedLinks.length}/{MAX_PINNED_LINKS}
-                  </span>
-                </DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <span>Diğer Sayfalar</span>
+                    <span className="tabular-nums font-medium normal-case">
+                      Sabit: {pinnedLinks.length}/{MAX_PINNED_LINKS}
+                    </span>
+                  </DropdownMenuLabel>
 
-                <div className="space-y-0.5">
-                  {unpinnedLinks.map((item) => {
-                    const Icon = item.icon;
-                    const isActive =
-                      item.href === '/'
-                        ? pathname === '/'
-                        : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                    const canPinMore = pinnedLinks.length < MAX_PINNED_LINKS;
+                  <div className="space-y-0.5">
+                    {unpinnedLinks.map((item) => {
+                      const Icon = item.icon;
+                      const isActive =
+                        item.href === '/'
+                          ? pathname === '/'
+                          : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                      const canPinMore = pinnedLinks.length < MAX_PINNED_LINKS;
 
-                    return (
-                      <div
-                        key={item.href}
-                        className="flex items-center justify-between gap-1 rounded-xl pr-1 transition-colors hover:bg-muted/60"
-                      >
-                        <DropdownMenuItem
-                          render={<Link href={item.href} prefetch={true} />}
-                          className={`flex-1 cursor-pointer rounded-xl px-2.5 py-2 text-sm focus:bg-transparent ${
-                            isActive ? 'font-semibold text-primary' : ''
-                          }`}
+                      return (
+                        <div
+                          key={item.href}
+                          className="flex items-center justify-between gap-1 rounded-xl pr-1 transition-colors hover:bg-muted/60"
                         >
-                          <Icon className="h-4 w-4 shrink-0" />
-                          <span className="whitespace-nowrap">{item.label}</span>
-                        </DropdownMenuItem>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleTogglePin(item);
-                          }}
-                          title={
-                            canPinMore
-                              ? `"${item.label}" üst bara sabitle`
-                              : `En fazla ${MAX_PINNED_LINKS} link sabitlenebilir`
-                          }
-                          aria-label={`"${item.label}" üst bara sabitle`}
-                          className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-all duration-150 active:scale-90 ${
-                            canPinMore
-                              ? 'text-muted-foreground hover:bg-primary/10 hover:text-primary'
-                              : 'text-muted-foreground/45 hover:bg-muted hover:text-muted-foreground'
-                          }`}
-                        >
-                          <Pin className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                          <DropdownMenuItem
+                            render={<Link href={item.href} prefetch={true} />}
+                            className={`flex-1 cursor-pointer rounded-xl px-2.5 py-2 text-sm focus:bg-transparent ${
+                              isActive ? 'font-semibold text-primary' : ''
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            <span className="whitespace-nowrap">{item.label}</span>
+                          </DropdownMenuItem>
+                          <button
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              handleTogglePin(item);
+                            }}
+                            title={
+                              canPinMore
+                                ? `"${item.label}" üst bara sabitle`
+                                : `En fazla ${MAX_PINNED_LINKS} link sabitlenebilir`
+                            }
+                            aria-label={`"${item.label}" üst bara sabitle`}
+                            className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-all duration-150 active:scale-90 ${
+                              canPinMore
+                                ? 'text-muted-foreground hover:bg-primary/10 hover:text-primary'
+                                : 'text-muted-foreground/45 hover:bg-muted hover:text-muted-foreground'
+                            }`}
+                          >
+                            <Pin className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </DropdownMenuGroup>
 
                 {pinnedLinks.length > 0 && (
                   <>
                     <DropdownMenuSeparator className="my-1.5" />
-                    <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Üst Barda Sabit
-                    </DropdownMenuLabel>
-                    <div className="space-y-0.5">
-                      {pinnedLinks.map((item) => {
-                        const Icon = item.icon;
-                        return (
-                          <div
-                            key={`pinned-${item.href}`}
-                            className="flex items-center justify-between gap-1 rounded-xl pr-1 transition-colors hover:bg-muted/60"
-                          >
-                            <DropdownMenuItem
-                              render={<Link href={item.href} prefetch={true} />}
-                              className="flex-1 cursor-pointer rounded-xl px-2.5 py-1.5 text-xs text-muted-foreground focus:bg-transparent"
+                    <DropdownMenuGroup>
+                      <DropdownMenuLabel className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Üst Barda Sabit
+                      </DropdownMenuLabel>
+                      <div className="space-y-0.5">
+                        {pinnedLinks.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <div
+                              key={`pinned-${item.href}`}
+                              className="flex items-center justify-between gap-1 rounded-xl pr-1 transition-colors hover:bg-muted/60"
                             >
-                              <Icon className="h-3.5 w-3.5 shrink-0" />
-                              <span className="whitespace-nowrap">{item.label}</span>
-                            </DropdownMenuItem>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                handleTogglePin(item);
-                              }}
-                              title={`"${item.label}" sabitlemesini kaldır`}
-                              aria-label={`"${item.label}" sabitlemesini kaldır`}
-                              className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-primary/10 text-primary transition-all duration-150 hover:bg-destructive/10 hover:text-destructive active:scale-90"
-                            >
-                              <Pin className="h-3.5 w-3.5 fill-current" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
+                              <DropdownMenuItem
+                                render={<Link href={item.href} prefetch={true} />}
+                                className="flex-1 cursor-pointer rounded-xl px-2.5 py-1.5 text-xs text-muted-foreground focus:bg-transparent"
+                              >
+                                <Icon className="h-3.5 w-3.5 shrink-0" />
+                                <span className="whitespace-nowrap">{item.label}</span>
+                              </DropdownMenuItem>
+                              <button
+                                type="button"
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  handleTogglePin(item);
+                                }}
+                                title={`"${item.label}" sabitlemesini kaldır`}
+                                aria-label={`"${item.label}" sabitlemesini kaldır`}
+                                className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg bg-primary/10 text-primary transition-all duration-150 hover:bg-destructive/10 hover:text-destructive active:scale-90"
+                              >
+                                <Pin className="h-3.5 w-3.5 fill-current" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </DropdownMenuGroup>
                   </>
                 )}
 
                 <DropdownMenuSeparator className="my-1.5" />
                 <button
                   type="button"
-                  onClick={handleResetPinned}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleResetPinned();
+                  }}
                   disabled={isDefaultOrder}
                   className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-medium text-muted-foreground transition-all duration-150 hover:bg-muted hover:text-foreground active:scale-[0.98] disabled:cursor-default disabled:opacity-45"
                 >
