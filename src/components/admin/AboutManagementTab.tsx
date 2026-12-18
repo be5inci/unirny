@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { TeamMembersManager } from '@/components/admin/TeamMembersManager';
 
 type AboutManagementTabProps = {
   initialData?: Record<string, any> | null;
@@ -235,7 +236,11 @@ export function AboutManagementTab({
   };
 
   return (
-    <Card className="border-purple-200 dark:border-purple-900/40">
+    <div className="space-y-6">
+      {/* Ekip / Kişiler Yönetimi (team_members) */}
+      <TeamMembersManager />
+
+      <Card className="border-purple-200 dark:border-purple-900/40">
       <CardHeader className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1.5">
@@ -595,5 +600,6 @@ export function AboutManagementTab({
         </form>
       </CardContent>
     </Card>
+    </div>
   );
 }

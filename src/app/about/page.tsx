@@ -11,9 +11,13 @@ import {
   Users,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import { InstagramIcon, LinkedInIcon } from '@/components/common/SocialIcons';
 import { createClient } from '@/utils/supabase/server';
-import { normalizeSiteAbout } from '@/lib/about';
+import { normalizeExternalUrl, normalizeSiteAbout, type TeamMember } from '@/lib/about';
+import { getInitials } from '@/lib/avatar';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -43,13 +47,17 @@ const TEAM_CARD_STYLES = [
 
 export default async function AboutPage() {
   const supabase = await createClient();
-  const { data: aboutData } = await supabase
-    .from('site_about')
-    .select('*')
-    .limit(1)
-    .maybeSingle();
+  const [{ data: aboutData }, { data: teamMembersData }] = await Promise.all([
+    supabase.from('site_about').select('*').limit(1).maybeSingle(),
+    supabase
+      .from('team_members')
+      .select('id, full_name, title, bio, avatar_url, linkedin_url, instagram_url, sort_order, created_at')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }),
+  ]);
 
   const about = normalizeSiteAbout(aboutData);
+  const teamMembers = (teamMembersData || []) as TeamMember[];
 
   return (
     <div className="container mx-auto px-4 py-12 sm:py-16 max-w-6xl space-y-14 sm:space-y-20">
@@ -155,6 +163,95 @@ export default async function AboutPage() {
                       {card.description}
                     </CardContent>
                   )}
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 3.5 Ekip Üyeleri / Kişiler (team_members) */}
+      {teamMembers.length > 0 && (
+        <section className="space-y-8 sm:space-y-10">
+          <div className="text-center space-y-2.5">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight break-words">
+              Ekip Üyelerimiz
+            </h2>
+            <p className="text-sm sm:text-base text-muted-foreground max-w-2xl mx-auto break-words">
+              unirny topluluğuna yön veren ve emeğini paylaşan ekip arkadaşlarımızla tanışın.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {teamMembers.map((member) => {
+              const linkedinHref = normalizeExternalUrl(member.linkedin_url);
+              const instagramHref = normalizeExternalUrl(member.instagram_url);
+
+              return (
+                <Card
+                  key={member.id}
+                  className="group flex flex-col justify-between rounded-2xl border border-black/5 dark:border-white/8 transition-all duration-150 hover:-translate-y-0.5 hover:border-primary/25 hover:shadow-md dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_2px_8px_rgba(0,0,0,0.28)]"
+                >
+                  <CardContent className="flex flex-1 flex-col items-center p-6 text-center">
+                    <Avatar className="h-24 w-24 mb-4 ring-2 ring-primary/15 shadow-sm transition-transform duration-200 group-hover:scale-[1.03]">
+                      {member.avatar_url && (
+                        <AvatarImage
+                          src={member.avatar_url}
+                          alt={member.full_name}
+                          className="object-cover"
+                        />
+                      )}
+                      <AvatarFallback className="bg-primary/12 text-2xl font-bold tracking-tight text-primary">
+                        {getInitials(member.full_name)}
+                      </AvatarFallback>
+                    </Avatar>
+
+                    <h3 className="text-lg font-bold tracking-tight text-foreground break-words">
+                      {member.full_name}
+                    </h3>
+
+                    <Badge
+                      variant="secondary"
+                      className="mt-1.5 rounded-full bg-primary/10 text-primary border-0 font-medium"
+                    >
+                      {member.title}
+                    </Badge>
+
+                    {member.bio && (
+                      <p className="mt-3.5 text-sm text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                        {member.bio}
+                      </p>
+                    )}
+
+                    {(linkedinHref || instagramHref) && (
+                      <div className="mt-auto flex items-center justify-center gap-2 pt-5">
+                        {linkedinHref && (
+                          <a
+                            href={linkedinHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${member.full_name} LinkedIn profili`}
+                            title="LinkedIn"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-black/8 dark:border-white/10 bg-muted/40 text-muted-foreground transition-all duration-150 hover:bg-primary/10 hover:text-primary active:scale-95"
+                          >
+                            <LinkedInIcon className="h-4 w-4" />
+                          </a>
+                        )}
+                        {instagramHref && (
+                          <a
+                            href={instagramHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`${member.full_name} Instagram profili`}
+                            title="Instagram"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-black/8 dark:border-white/10 bg-muted/40 text-muted-foreground transition-all duration-150 hover:bg-rose-500/10 hover:text-rose-500 active:scale-95"
+                          >
+                            <InstagramIcon className="h-4 w-4" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </CardContent>
                 </Card>
               );
             })}

@@ -5,6 +5,25 @@ export type TeamCardItem = {
   description: string;
 };
 
+export type TeamMember = {
+  id: string;
+  full_name: string;
+  title: string;
+  bio: string | null;
+  avatar_url: string | null;
+  linkedin_url: string | null;
+  instagram_url: string | null;
+  sort_order: number;
+  created_at: string;
+};
+
+export function normalizeExternalUrl(url?: string | null): string | null {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 export type SiteAboutContent = {
   title: string;
   subtitle: string;

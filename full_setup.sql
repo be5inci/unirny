@@ -2174,6 +2174,103 @@ BEGIN
   END IF;
 END $$;
 
+-- ----------------------------------------------------------------------------
+-- 20. HAKKIMIZDA EKİP ÜYELERİ (TEAM_MEMBERS) & AVATARS/TEAM RLS
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.team_members (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  full_name text NOT NULL,
+  title text NOT NULL,
+  bio text,
+  avatar_url text,
+  linkedin_url text,
+  instagram_url text,
+  sort_order integer NOT NULL DEFAULT 0,
+  created_at timestamptz DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_team_members_sort_order
+  ON public.team_members(sort_order ASC, created_at ASC);
+
+ALTER TABLE public.team_members ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Herkes ekip üyelerini okuyabilir" ON public.team_members;
+CREATE POLICY "Herkes ekip üyelerini okuyabilir" ON public.team_members
+FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Admin ekip üyesi ekleyebilir" ON public.team_members;
+CREATE POLICY "Admin ekip üyesi ekleyebilir" ON public.team_members
+FOR INSERT TO authenticated
+WITH CHECK (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+);
+
+DROP POLICY IF EXISTS "Admin ekip üyesi güncelleyebilir" ON public.team_members;
+CREATE POLICY "Admin ekip üyesi güncelleyebilir" ON public.team_members
+FOR UPDATE TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+)
+WITH CHECK (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+);
+
+DROP POLICY IF EXISTS "Admin ekip üyesi silebilir" ON public.team_members;
+CREATE POLICY "Admin ekip üyesi silebilir" ON public.team_members
+FOR DELETE TO authenticated
+USING (
+  EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+);
+
+-- Adminlerin avatars/team/... klasörüne görsel yükleyebilmesi için Storage politikaları
+DROP POLICY IF EXISTS "Admins can upload team avatars" ON storage.objects;
+CREATE POLICY "Admins can upload team avatars" ON storage.objects
+FOR INSERT TO authenticated
+WITH CHECK (
+  bucket_id = 'avatars'
+  AND (storage.foldername(name))[1] = 'team'
+  AND EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+);
+
+DROP POLICY IF EXISTS "Admins can update team avatars" ON storage.objects;
+CREATE POLICY "Admins can update team avatars" ON storage.objects
+FOR UPDATE TO authenticated
+USING (
+  bucket_id = 'avatars'
+  AND (storage.foldername(name))[1] = 'team'
+  AND EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+);
+
+DROP POLICY IF EXISTS "Admins can delete team avatars" ON storage.objects;
+CREATE POLICY "Admins can delete team avatars" ON storage.objects
+FOR DELETE TO authenticated
+USING (
+  bucket_id = 'avatars'
+  AND (storage.foldername(name))[1] = 'team'
+  AND EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND platform_role IN ('admin', 'super_admin')
+  )
+);
+
 -- ============================================================================
 -- NOT: İlk kullanıcıyı süper yönetici yapmak için kullanıcı kayıt olduktan
 -- sonra aşağıdaki komutu kendi UUID veya e-posta adresinizle çalıştırın:
