@@ -41,6 +41,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { createClient } from '@/utils/supabase/client';
 import NotificationBell from '@/components/common/NotificationBell';
+import { MessagesNavButton } from '@/components/common/MessagesNavButton';
 import { MobileNav } from '@/components/common/MobileNav';
 import { ThemeToggle } from '@/components/theme-toggle';
 
@@ -526,6 +527,7 @@ export function Navbar() {
           </button>
           {authState.userId ? (
             <>
+              <MessagesNavButton userId={authState.userId} />
               <NotificationBell userId={authState.userId} />
               <Link href="/profile" prefetch={true} aria-label="Profilim" className="shrink-0">
                 <Avatar className="h-8 w-8 ring-1 ring-black/10 dark:ring-white/15 transition-transform duration-150 hover:scale-105 active:scale-95">

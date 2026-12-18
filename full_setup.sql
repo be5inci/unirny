@@ -2088,6 +2088,92 @@ USING (
   AND (storage.foldername(name))[1] = auth.uid()::text
 );
 
+-- ----------------------------------------------------------------------------
+-- 19. TAKİP SİSTEMİ & KARŞILIKLI TAKİPLEŞENLERE ÖZEL MESAJLAŞMA (FOLLOWS & DIRECT_MESSAGES)
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.follows (
+  follower_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  following_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  created_at timestamptz DEFAULT now(),
+  PRIMARY KEY (follower_id, following_id),
+  CONSTRAINT follows_no_self_follow CHECK (follower_id <> following_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.direct_messages (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  sender_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  receiver_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  content text NOT NULL CHECK (char_length(trim(content)) > 0),
+  is_read boolean NOT NULL DEFAULT false,
+  created_at timestamptz DEFAULT now(),
+  CONSTRAINT dm_no_self_message CHECK (sender_id <> receiver_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_follows_follower_id ON public.follows(follower_id);
+CREATE INDEX IF NOT EXISTS idx_follows_following_id ON public.follows(following_id);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_pair ON public.direct_messages(sender_id, receiver_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_receiver_unread ON public.direct_messages(receiver_id, is_read);
+
+ALTER TABLE public.follows ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.direct_messages ENABLE ROW LEVEL SECURITY;
+
+-- follows RLS
+DROP POLICY IF EXISTS "Herkes takip ilişkilerini görebilir" ON public.follows;
+CREATE POLICY "Herkes takip ilişkilerini görebilir" ON public.follows
+FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Kullanıcı başkasını takip edebilir" ON public.follows;
+CREATE POLICY "Kullanıcı başkasını takip edebilir" ON public.follows
+FOR INSERT TO authenticated
+WITH CHECK (auth.uid() = follower_id AND follower_id <> following_id);
+
+DROP POLICY IF EXISTS "Kullanıcı takipten çıkabilir" ON public.follows;
+CREATE POLICY "Kullanıcı takipten çıkabilir" ON public.follows
+FOR DELETE TO authenticated
+USING (auth.uid() = follower_id);
+
+-- direct_messages RLS (Sadece karşılıklı takipleşenler mesaj gönderebilir)
+DROP POLICY IF EXISTS "Kullanıcı kendi mesajlarını okuyabilir" ON public.direct_messages;
+CREATE POLICY "Kullanıcı kendi mesajlarını okuyabilir" ON public.direct_messages
+FOR SELECT TO authenticated
+USING (auth.uid() = sender_id OR auth.uid() = receiver_id);
+
+DROP POLICY IF EXISTS "Sadece karşılıklı takipleşenler mesaj gönderebilir" ON public.direct_messages;
+CREATE POLICY "Sadece karşılıklı takipleşenler mesaj gönderebilir" ON public.direct_messages
+FOR INSERT TO authenticated
+WITH CHECK (
+  auth.uid() = sender_id
+  AND sender_id <> receiver_id
+  AND EXISTS (
+    SELECT 1 FROM public.follows
+    WHERE follower_id = sender_id AND following_id = receiver_id
+  )
+  AND EXISTS (
+    SELECT 1 FROM public.follows
+    WHERE follower_id = receiver_id AND following_id = sender_id
+  )
+);
+
+DROP POLICY IF EXISTS "Alıcı mesajı okundu olarak işaretleyebilir" ON public.direct_messages;
+CREATE POLICY "Alıcı mesajı okundu olarak işaretleyebilir" ON public.direct_messages
+FOR UPDATE TO authenticated
+USING (auth.uid() = receiver_id)
+WITH CHECK (auth.uid() = receiver_id);
+
+-- direct_messages için Supabase Realtime yayını
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'direct_messages'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.direct_messages;
+  END IF;
+END $$;
+
 -- ============================================================================
 -- NOT: İlk kullanıcıyı süper yönetici yapmak için kullanıcı kayıt olduktan
 -- sonra aşağıdaki komutu kendi UUID veya e-posta adresinizle çalıştırın:

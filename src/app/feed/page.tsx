@@ -1103,13 +1103,31 @@ function FeedContent() {
                     {/* Post Header */}
                     <div className="flex justify-between items-start gap-2 mb-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <Avatar className="w-10 h-10 border border-border shrink-0">
-                          <AvatarImage src={authorAvatar} />
-                          <AvatarFallback>{isAnon ? '?' : authorName[0]}</AvatarFallback>
-                        </Avatar>
+                        {!isAnon && post.author_id ? (
+                          <Link href={`/users/${post.author_id}`} className="shrink-0">
+                            <Avatar className="w-10 h-10 border border-border transition-transform hover:scale-105">
+                              <AvatarImage src={authorAvatar} className="object-cover" />
+                              <AvatarFallback>{authorName[0]}</AvatarFallback>
+                            </Avatar>
+                          </Link>
+                        ) : (
+                          <Avatar className="w-10 h-10 border border-border shrink-0">
+                            <AvatarImage src={authorAvatar} />
+                            <AvatarFallback>{isAnon ? '?' : authorName[0]}</AvatarFallback>
+                          </Avatar>
+                        )}
                         <div className="min-w-0">
                           <div className="font-semibold text-sm leading-tight flex items-center gap-1.5 flex-wrap">
-                            <span className="truncate max-w-full">{authorName}</span>
+                            {!isAnon && post.author_id ? (
+                              <Link
+                                href={`/users/${post.author_id}`}
+                                className="truncate max-w-full hover:text-primary transition-colors"
+                              >
+                                {authorName}
+                              </Link>
+                            ) : (
+                              <span className="truncate max-w-full">{authorName}</span>
+                            )}
                             {!isAnon && post.author?.title && (
                               <span className="text-xs font-normal text-muted-foreground bg-muted px-1.5 py-0.5 rounded-md truncate max-w-[180px]">
                                 · {post.author.title}
@@ -1243,21 +1261,43 @@ function FeedContent() {
                     {expandedComments[post.id] && (
                       <div className="mt-3 pt-3 border-t space-y-3">
                         <div className="space-y-2.5">
-                          {post.comments?.map((comment: any) => (
-                            <div key={comment.id} className="flex gap-2">
-                              <Avatar className="w-7 h-7 shrink-0">
-                                <AvatarImage src={comment.author?.avatar || comment.author?.avatar_url || `https://ui-avatars.com/api/?name=${comment.author?.name || 'A'}`} />
-                                <AvatarFallback>C</AvatarFallback>
-                              </Avatar>
-                              <div className="bg-muted/50 rounded-xl p-2.5 px-3 text-xs sm:text-sm flex-1 min-w-0">
-                                <div className="font-semibold flex items-center justify-between gap-2">
-                                  <span className="truncate">{comment.author?.name || 'Anonim'}</span>
-                                  <span className="text-[11px] text-muted-foreground font-normal shrink-0">{timeAgo(comment.created_at)}</span>
+                          {post.comments?.map((comment: any) => {
+                            const commentAuthorId = comment.author_id || comment.user_id || comment.author?.id;
+                            const commentIsAnon = comment.is_anonymous === true || !commentAuthorId;
+                            return (
+                              <div key={comment.id} className="flex gap-2">
+                                {!commentIsAnon ? (
+                                  <Link href={`/users/${commentAuthorId}`} className="shrink-0">
+                                    <Avatar className="w-7 h-7 transition-transform hover:scale-105">
+                                      <AvatarImage src={comment.author?.avatar_url || comment.author?.avatar || `https://ui-avatars.com/api/?name=${comment.author?.name || 'A'}`} className="object-cover" />
+                                      <AvatarFallback>C</AvatarFallback>
+                                    </Avatar>
+                                  </Link>
+                                ) : (
+                                  <Avatar className="w-7 h-7 shrink-0">
+                                    <AvatarImage src={comment.author?.avatar_url || comment.author?.avatar || `https://ui-avatars.com/api/?name=${comment.author?.name || 'A'}`} />
+                                    <AvatarFallback>C</AvatarFallback>
+                                  </Avatar>
+                                )}
+                                <div className="bg-muted/50 rounded-xl p-2.5 px-3 text-xs sm:text-sm flex-1 min-w-0">
+                                  <div className="font-semibold flex items-center justify-between gap-2">
+                                    {!commentIsAnon ? (
+                                      <Link
+                                        href={`/users/${commentAuthorId}`}
+                                        className="truncate hover:text-primary transition-colors"
+                                      >
+                                        {comment.author?.name || 'Üye'}
+                                      </Link>
+                                    ) : (
+                                      <span className="truncate">{comment.author?.name || 'Anonim'}</span>
+                                    )}
+                                    <span className="text-[11px] text-muted-foreground font-normal shrink-0">{timeAgo(comment.created_at)}</span>
+                                  </div>
+                                  <div className="mt-1 leading-snug break-words">{comment.content}</div>
                                 </div>
-                                <div className="mt-1 leading-snug break-words">{comment.content}</div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                           {post.comments?.length === 0 && (
                             <div className="text-xs text-muted-foreground text-center py-2">Henüz yorum yapılmamış. İlk yorumu sen yap!</div>
                           )}

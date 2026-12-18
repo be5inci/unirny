@@ -616,6 +616,21 @@ export default function ForumThreadDetailPage() {
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                   <UserRound className="h-4 w-4" />
                 </div>
+              ) : reply.author_id ? (
+                <Link href={`/users/${reply.author_id}`} className="shrink-0">
+                  <Avatar className="h-7 w-7 ring-1 ring-black/5 dark:ring-white/10 transition-transform hover:scale-105">
+                    {reply.author?.avatar_url && (
+                      <AvatarImage
+                        src={reply.author.avatar_url}
+                        alt={replyAuthorName}
+                        className="object-cover"
+                      />
+                    )}
+                    <AvatarFallback className="bg-primary/12 text-[11px] font-semibold text-primary">
+                      {getInitials(replyAuthorName)}
+                    </AvatarFallback>
+                  </Avatar>
+                </Link>
               ) : (
                 <Avatar className="h-7 w-7 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
                   {reply.author?.avatar_url && (
@@ -635,7 +650,7 @@ export default function ForumThreadDetailPage() {
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm">
                   {!reply.is_anonymous && reply.author_id ? (
                     <Link
-                      href={`/profile/${reply.author_id}`}
+                      href={`/users/${reply.author_id}`}
                       className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
                     >
                       {replyAuthorName}
@@ -857,6 +872,21 @@ export default function ForumThreadDetailPage() {
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                   <UserRound className="h-5 w-5" />
                 </div>
+              ) : thread.author_id ? (
+                <Link href={`/users/${thread.author_id}`} className="shrink-0">
+                  <Avatar className="h-10 w-10 ring-1 ring-black/5 dark:ring-white/10 transition-transform hover:scale-105">
+                    {thread.author?.avatar_url && (
+                      <AvatarImage
+                        src={thread.author.avatar_url}
+                        alt={threadAuthorName}
+                        className="object-cover"
+                      />
+                    )}
+                    <AvatarFallback className="bg-primary/12 text-sm font-semibold text-primary">
+                      {getInitials(threadAuthorName)}
+                    </AvatarFallback>
+                  </Avatar>
+                </Link>
               ) : (
                 <Avatar className="h-10 w-10 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
                   {thread.author?.avatar_url && (
@@ -876,7 +906,7 @@ export default function ForumThreadDetailPage() {
                 <div className="flex flex-wrap items-center gap-x-2">
                   {!thread.is_anonymous && thread.author_id ? (
                     <Link
-                      href={`/profile/${thread.author_id}`}
+                      href={`/users/${thread.author_id}`}
                       className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
                     >
                       {threadAuthorName}

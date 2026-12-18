@@ -1087,6 +1087,21 @@ function ForumPageContent() {
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                               <UserRound className="h-4 w-4" />
                             </div>
+                          ) : thread.author_id ? (
+                            <Link href={`/users/${thread.author_id}`} className="shrink-0">
+                              <Avatar className="h-8 w-8 ring-1 ring-black/5 dark:ring-white/10 transition-transform hover:scale-105">
+                                {thread.author?.avatar_url && (
+                                  <AvatarImage
+                                    src={thread.author.avatar_url}
+                                    alt={authorName}
+                                    className="object-cover"
+                                  />
+                                )}
+                                <AvatarFallback className="bg-primary/12 text-xs font-semibold text-primary">
+                                  {getInitials(authorName)}
+                                </AvatarFallback>
+                              </Avatar>
+                            </Link>
                           ) : (
                             <Avatar className="h-8 w-8 shrink-0 ring-1 ring-black/5 dark:ring-white/10">
                               {thread.author?.avatar_url && (
@@ -1103,9 +1118,18 @@ function ForumPageContent() {
                           )}
 
                           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                            <span className="font-semibold tracking-tight text-foreground truncate">
-                              {authorName}
-                            </span>
+                            {!thread.is_anonymous && thread.author_id ? (
+                              <Link
+                                href={`/users/${thread.author_id}`}
+                                className="font-semibold tracking-tight text-foreground hover:text-primary transition-colors truncate"
+                              >
+                                {authorName}
+                              </Link>
+                            ) : (
+                              <span className="font-semibold tracking-tight text-foreground truncate">
+                                {authorName}
+                              </span>
+                            )}
                             {!thread.is_anonymous && thread.author?.university && (
                               <span className="hidden text-muted-foreground sm:inline truncate max-w-[180px]">
                                 · {thread.author.university}
