@@ -6,6 +6,11 @@ import { useRouter } from 'next/navigation';
 import { createClient } from '@/utils/supabase/client';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import {
+  ADMIN_PROFILE_SELECT,
+  AdminUsersModerationSection,
+  type AdminProfileRow,
+} from '@/components/admin/AdminUsersModerationSection';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -41,6 +46,15 @@ const PollsGiveawaysTab = dynamic(
   { ssr: false }
 );
 
+function normalizePlatformRole(role?: string | null): string {
+  return (role || '').trim().toLowerCase();
+}
+
+function isAdminPlatformRole(role?: string | null): boolean {
+  const normalized = normalizePlatformRole(role);
+  return normalized === 'admin' || normalized === 'super_admin';
+}
+
 export default function AdminPage() {
   const router = useRouter();
   const [profile, setProfile] = useState<any>(null);
@@ -51,7 +65,10 @@ export default function AdminPage() {
   const [announcements, setAnnouncements] = useState<any[]>([]);
   const [showcaseItems, setShowcaseItems] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
-  const [users, setUsers] = useState<any[]>([]);
+  const [users, setUsers] = useState<AdminProfileRow[]>([]);
+  const [totalUsersCount, setTotalUsersCount] = useState<number>(0);
+  const [adminUsersCount, setAdminUsersCount] = useState<number>(0);
+  const [recent7DaysCount, setRecent7DaysCount] = useState<number>(0);
   const [projects, setProjects] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,7 +80,11 @@ export default function AdminPage() {
   const [isSubmittingEvent, setIsSubmittingEvent] = useState(false);
   
   const supabase = useMemo(() => createClient(), []);
-  const isSuperAdmin = profile?.platform_role === 'super_admin' || currentUserRole === 'super_admin';
+  const isSuperAdmin =
+    normalizePlatformRole(profile?.platform_role) === 'super_admin' ||
+    normalizePlatformRole(currentUserRole) === 'super_admin';
+  const hasAdminAccess =
+    isAdminPlatformRole(profile?.platform_role) || isAdminPlatformRole(currentUserRole);
 
   // Announcement Form State
   const [newAnnouncement, setNewAnnouncement] = useState({ 
@@ -120,17 +141,18 @@ export default function AdminPage() {
         console.log('Admin Auth Check - Profile Data:', data);
         console.log('Admin Auth Check - Error:', error);
 
-        setProfile(data || null);
+        const canAccessAdmin = isAdminPlatformRole(data?.platform_role);
 
-        const hasAdminAccess = data?.platform_role === 'admin' || data?.platform_role === 'super_admin';
-
-        if (!hasAdminAccess) {
+        if (!canAccessAdmin) {
           // router.push('/');
+          setProfile(null);
+          setCurrentUserRole(null);
           setAuthError(`Hata: Rolünüz yetersiz. Gelen rol: ${data?.platform_role || 'Yok / Tanımsız'}`);
           setIsLoadingProfile(false);
           return;
         }
 
+        setProfile(data || null);
         setCurrentUserRole(data.platform_role);
       } catch (err: any) {
         console.error('Yetki kontrolü hatası:', err);
@@ -144,21 +166,61 @@ export default function AdminPage() {
     checkAdminAccess();
   }, [router, supabase]);
 
-  async function fetchUsers() {
-    const { data: usersData, error } = await supabase
-      .from('profiles')
-      .select('id, name, email, purpose, skills, platform_role, created_at')
-      .order('created_at', { ascending: false })
-      .limit(50);
+  async function fetchProfilesWithStats() {
+    const sevenDaysAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const [usersRes, adminsRes, recentRes] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select(ADMIN_PROFILE_SELECT, { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .limit(500),
+      supabase
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .or('platform_role.ilike.admin,platform_role.ilike.super_admin'),
+      supabase
+        .from('profiles')
+        .select('id', { count: 'exact', head: true })
+        .gte('created_at', sevenDaysAgoIso),
+    ]);
 
-    if (error) {
-      console.error('Kullanıcı listesi yükleme hatası:', error);
-      return;
+    let usersData = usersRes.data as AdminProfileRow[] | null;
+    let totalCount = usersRes.count;
+
+    if (usersRes.error) {
+      console.error('Kullanıcı listesi seçili kolonlarla yüklenemedi, fallback deneniyor:', usersRes.error);
+      const fallbackRes = await supabase
+        .from('profiles')
+        .select('*', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .limit(500);
+
+      if (fallbackRes.error) {
+        console.error('Kullanıcı listesi yükleme hatası:', fallbackRes.error);
+        return;
+      }
+      usersData = (fallbackRes.data || []) as AdminProfileRow[];
+      totalCount = fallbackRes.count;
     }
 
     if (usersData) {
       setUsers(usersData);
+      setTotalUsersCount(totalCount ?? usersData.length);
+      setAdminUsersCount(
+        adminsRes.count ??
+          usersData.filter((u) => isAdminPlatformRole(u.platform_role)).length
+      );
+      setRecent7DaysCount(
+        recentRes.count ??
+          usersData.filter(
+            (u) => u.created_at && new Date(u.created_at).getTime() >= Date.now() - 7 * 86400000
+          ).length
+      );
     }
+  }
+
+  async function fetchUsers() {
+    await fetchProfilesWithStats();
   }
 
   // 2. Admin Verilerini Yükleme
@@ -169,7 +231,7 @@ export default function AdminPage() {
         { data: annData },
         { data: showcaseData },
         { data: eventsData },
-        { data: usersData },
+        ,
         { data: projectsData },
         { data: groupsData },
         { data: aboutData }
@@ -189,11 +251,7 @@ export default function AdminPage() {
           .select('id, title, category, event_date, location, description, created_at')
           .order('created_at', { ascending: false })
           .limit(50),
-        supabase
-          .from('profiles')
-          .select('id, name, email, purpose, skills, platform_role, created_at')
-          .order('created_at', { ascending: false })
-          .limit(50),
+        fetchProfilesWithStats(),
         supabase
           .from('projects')
           .select('id, title, summary, status, created_at')
@@ -214,7 +272,6 @@ export default function AdminPage() {
       if (annData) setAnnouncements(annData);
       if (showcaseData) setShowcaseItems(showcaseData);
       if (eventsData) setEvents(eventsData);
-      if (usersData) setUsers(usersData);
       if (projectsData) setProjects(projectsData);
       if (groupsData) setGroups(groupsData);
       
@@ -233,10 +290,10 @@ export default function AdminPage() {
   }
 
   useEffect(() => {
-    if (!isLoadingProfile && profile) {
+    if (!isLoadingProfile && profile && !authError && hasAdminAccess) {
       loadData();
     }
-  }, [isLoadingProfile, profile]);
+  }, [isLoadingProfile, profile, authError, hasAdminAccess]);
 
   // --- 1. Showcase Actions (Neler Yaptık) ---
   const handleCreateShowcase = async (e: React.FormEvent) => {
@@ -405,18 +462,21 @@ export default function AdminPage() {
     }
 
     const targetUser = users.find(u => u.id === userId);
-    if (targetUser?.platform_role === newRole) {
+    const normalizedTargetRole = normalizePlatformRole(targetUser?.platform_role);
+    const normalizedNewRole = normalizePlatformRole(newRole);
+
+    if (normalizedTargetRole && normalizedTargetRole === normalizedNewRole) {
       return;
     }
 
     // Normal adminler super_admin olan birinin rolünü değiştiremez
-    if (targetUser?.platform_role === 'super_admin' && !isSuperAdmin) {
+    if (normalizedTargetRole === 'super_admin' && !isSuperAdmin) {
       toast.error('Normal yöneticiler, süper yöneticinin rolünü değiştiremez.');
       return;
     }
 
     // Normal adminler başka bir kullanıcıyı super_admin yapamaz
-    if (newRole === 'super_admin' && !isSuperAdmin) {
+    if (normalizedNewRole === 'super_admin' && !isSuperAdmin) {
       toast.error('Yalnızca süper yöneticiler başka bir kullanıcıya süper yönetici rolü atayabilir.');
       return;
     }
@@ -1039,131 +1099,18 @@ export default function AdminPage() {
         {/* 2. ÜYE & MODERASYON SEKMESİ                              */}
         {/* ======================================================== */}
         <TabsContent value="moderation" className="mt-6 space-y-8">
-          <Card>
-            <CardHeader>
-              <CardTitle>Üye Rol Yönetimi</CardTitle>
-              <CardDescription>
-                Rol Hiyerarşisi: Süper Yönetici (super_admin) &gt; Yönetici (admin) &gt; Standart Kullanıcı (user) &gt; İzleyici (viewer).
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {loading ? <p>Yükleniyor...</p> : (
-                <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
-                  <table className="w-full min-w-[640px] text-sm text-left">
-                    <thead className="bg-muted">
-                      <tr>
-                        <th className="p-3">Kullanıcı (Name)</th>
-                        <th className="p-3">Purpose / Skills</th>
-                        <th className="p-3">Mevcut Rol</th>
-                        <th className="p-3 text-right">İşlem</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {users.map(u => {
-                        const isTargetSuperAdmin = u.platform_role === 'super_admin';
-                        const cannotModify = isTargetSuperAdmin && !isSuperAdmin;
-
-                        return (
-                          <tr key={u.id} className="border-b">
-                            <td className="p-3 font-medium flex items-center gap-2">
-                              {u.name || 'İsimsiz'}
-                              {isTargetSuperAdmin && (
-                                <span title="Süper Yönetici">
-                                  <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-                                </span>
-                              )}
-                            </td>
-                            <td className="p-3 text-muted-foreground truncate max-w-[200px]">{u.purpose} - {u.skills?.join(', ')}</td>
-                            <td className="p-3">
-                              <Badge 
-                                variant={
-                                  u.platform_role === 'super_admin'
-                                    ? 'default'
-                                    : u.platform_role === 'admin' 
-                                    ? 'destructive' 
-                                    : u.platform_role === 'viewer' 
-                                    ? 'outline' 
-                                    : 'secondary'
-                                }
-                                className={
-                                  u.platform_role === 'super_admin'
-                                    ? 'bg-purple-600 hover:bg-purple-700 text-white font-semibold'
-                                    : u.platform_role === 'viewer' 
-                                    ? 'border-amber-500 text-amber-600 dark:text-amber-400' 
-                                    : ''
-                                }
-                              >
-                                {u.platform_role === 'super_admin'
-                                  ? 'Süper Yönetici'
-                                  : u.platform_role === 'admin' 
-                                  ? 'Yönetici' 
-                                  : u.platform_role === 'viewer' 
-                                  ? 'İzleyici' 
-                                  : 'Standart Kullanıcı'}
-                              </Badge>
-                            </td>
-                            <td className="p-3 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                {cannotModify ? (
-                                  <span className="text-xs text-muted-foreground font-medium italic flex items-center justify-end gap-1">
-                                    <ShieldAlert className="w-3.5 h-3.5" />
-                                    Kilitli (Super Admin)
-                                  </span>
-                                ) : (
-                                  <Select 
-                                    disabled={actionLoadingId === u.id}
-                                    value={
-                                      u.platform_role === 'super_admin' 
-                                        ? 'super_admin' 
-                                        : u.platform_role === 'admin' 
-                                        ? 'admin' 
-                                        : u.platform_role === 'viewer' 
-                                        ? 'viewer' 
-                                        : 'user'
-                                    } 
-                                    onValueChange={(val) => handleUpdateRole(u.id || '', val || 'user')}
-                                  >
-                                    <SelectTrigger className="w-[190px]">
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {isSuperAdmin && (
-                                        <SelectItem value="super_admin">Süper Yönetici (Super Admin)</SelectItem>
-                                      )}
-                                      <SelectItem value="admin">Yönetici (Admin)</SelectItem>
-                                      <SelectItem value="user">Standart Kullanıcı</SelectItem>
-                                      <SelectItem value="viewer">İzleyici (Viewer)</SelectItem>
-                                    </SelectContent>
-                                  </Select>
-                                )}
-
-                                {isSuperAdmin && (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-9 w-9 text-destructive hover:bg-destructive/10 hover:text-destructive shrink-0"
-                                    disabled={u.id === profile?.id || actionLoadingId === u.id}
-                                    onClick={() => handleDeleteUser(u)}
-                                    title={u.id === profile?.id ? "Kendi hesabınızı silemezsiniz" : "Kullanıcıyı Sil"}
-                                  >
-                                    {actionLoadingId === u.id ? (
-                                      <Loader2 className="w-4 h-4 animate-spin" />
-                                    ) : (
-                                      <Trash2 className="w-4 h-4" />
-                                    )}
-                                  </Button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+          <AdminUsersModerationSection
+            users={users}
+            totalUsersCount={totalUsersCount}
+            adminUsersCount={adminUsersCount}
+            recent7DaysCount={recent7DaysCount}
+            loading={loading}
+            isSuperAdmin={isSuperAdmin}
+            currentProfileId={profile?.id}
+            actionLoadingId={actionLoadingId}
+            onUpdateRole={handleUpdateRole}
+            onDeleteUser={handleDeleteUser}
+          />
 
           <Card>
             <CardHeader>

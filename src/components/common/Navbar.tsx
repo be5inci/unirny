@@ -229,8 +229,8 @@ export function Navbar() {
         .eq('id', sessionUser.id)
         .maybeSingle();
 
-      const isAdmin =
-        profile?.platform_role === 'admin' || profile?.platform_role === 'super_admin';
+      const normalizedRole = (profile?.platform_role || '').trim().toLowerCase();
+      const isAdmin = normalizedRole === 'admin' || normalizedRole === 'super_admin';
 
       navAuthCache = {
         userId: sessionUser.id,

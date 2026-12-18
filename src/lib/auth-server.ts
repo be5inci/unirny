@@ -17,8 +17,9 @@ export const getServerAuthContext = cache(async () => {
     .eq('id', user.id)
     .maybeSingle();
 
-  const platformRole = profile?.platform_role || 'user';
-  const isAdmin = platformRole === 'admin' || platformRole === 'super_admin';
+  const platformRole = (profile?.platform_role || 'user').trim();
+  const normalizedRole = platformRole.toLowerCase();
+  const isAdmin = normalizedRole === 'admin' || normalizedRole === 'super_admin';
 
   return { user, platformRole, isAdmin };
 });
