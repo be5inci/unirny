@@ -2283,6 +2283,82 @@ USING (
   )
 );
 
+-- ----------------------------------------------------------------------------
+-- 21. ŞİKAYET / RAPORLAMA SİSTEMİ (REPORTS) & ORTAK ADMIN KONTROL FONKSİYONU
+-- ----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.is_admin_user()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles
+    WHERE id = auth.uid()
+      AND lower(trim(COALESCE(platform_role, ''))) IN ('admin', 'super_admin', 'founder', 'kurucu')
+  );
+$$;
+
+GRANT EXECUTE ON FUNCTION public.is_admin_user() TO authenticated;
+
+CREATE TABLE IF NOT EXISTS public.reports (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  reporter_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  target_type text NOT NULL CHECK (target_type IN ('post', 'forum_thread', 'forum_reply', 'user', 'other')),
+  target_id text NOT NULL,
+  reason text NOT NULL,
+  details text,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'reviewed', 'resolved', 'dismissed')),
+  admin_note text,
+  resolved_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reports_status_created_at
+  ON public.reports(status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_reports_reporter_id
+  ON public.reports(reporter_id);
+
+CREATE INDEX IF NOT EXISTS idx_reports_target
+  ON public.reports(target_type, target_id);
+
+DROP TRIGGER IF EXISTS set_reports_updated_at ON public.reports;
+CREATE TRIGGER set_reports_updated_at
+BEFORE UPDATE ON public.reports
+FOR EACH ROW
+EXECUTE FUNCTION public.handle_updated_at();
+
+ALTER TABLE public.reports ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can create own reports" ON public.reports;
+CREATE POLICY "Users can create own reports"
+ON public.reports FOR INSERT
+TO authenticated
+WITH CHECK (auth.uid() = reporter_id);
+
+DROP POLICY IF EXISTS "Users can view own reports or admins view all" ON public.reports;
+CREATE POLICY "Users can view own reports or admins view all"
+ON public.reports FOR SELECT
+TO authenticated
+USING (auth.uid() = reporter_id OR public.is_admin_user());
+
+DROP POLICY IF EXISTS "Admins can update reports" ON public.reports;
+CREATE POLICY "Admins can update reports"
+ON public.reports FOR UPDATE
+TO authenticated
+USING (public.is_admin_user())
+WITH CHECK (public.is_admin_user());
+
+DROP POLICY IF EXISTS "Admins can delete reports" ON public.reports;
+CREATE POLICY "Admins can delete reports"
+ON public.reports FOR DELETE
+TO authenticated
+USING (public.is_admin_user());
+
 -- ============================================================================
 -- NOT: İlk kullanıcıyı süper yönetici yapmak için kullanıcı kayıt olduktan
 -- sonra aşağıdaki komutu kendi UUID veya e-posta adresinizle çalıştırın:

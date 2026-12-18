@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { createClient } from '@/utils/supabase/server';
+import { isAdminPlatformRole } from '@/lib/reports';
 
 export const getServerAuthContext = cache(async () => {
   const supabase = await createClient();
@@ -18,8 +19,7 @@ export const getServerAuthContext = cache(async () => {
     .maybeSingle();
 
   const platformRole = (profile?.platform_role || 'user').trim();
-  const normalizedRole = platformRole.toLowerCase();
-  const isAdmin = normalizedRole === 'admin' || normalizedRole === 'super_admin';
+  const isAdmin = isAdminPlatformRole(platformRole);
 
   return { user, platformRole, isAdmin };
 });

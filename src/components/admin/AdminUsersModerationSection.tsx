@@ -150,11 +150,18 @@ function parseSocialLinks(
 }
 
 function renderRoleBadge(role?: string | null) {
-  const normalized = (role || 'user').toLowerCase();
+  const normalized = (role || 'user').trim().toLowerCase();
   if (normalized === 'super_admin') {
     return (
       <Badge className="rounded-full bg-purple-600 text-white font-semibold hover:bg-purple-700">
         Süper Yönetici
+      </Badge>
+    );
+  }
+  if (normalized === 'founder' || normalized === 'kurucu') {
+    return (
+      <Badge className="rounded-full bg-indigo-600 text-white font-semibold hover:bg-indigo-700">
+        Kurucu
       </Badge>
     );
   }

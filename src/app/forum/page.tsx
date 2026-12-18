@@ -7,6 +7,7 @@ import { motion } from 'framer-motion';
 import {
   Bookmark,
   Clock,
+  Flag,
   Flame,
   FolderPlus,
   Hash,
@@ -64,6 +65,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ImageLightbox } from '@/components/forum/ImageLightbox';
+import { ReportModal, type ReportModalTarget } from '@/components/common/ReportModal';
+import { isAdminPlatformRole } from '@/lib/reports';
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
 import { getInitials } from '@/lib/avatar';
@@ -138,6 +141,7 @@ function ForumPageContent() {
   const [createForumOpen, setCreateForumOpen] = useState(false);
   const [mobileFilterDrawerOpen, setMobileFilterDrawerOpen] = useState(false);
   const [mobileActionThread, setMobileActionThread] = useState<ForumThread | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
 
   // Yeni Forum formu
@@ -198,7 +202,7 @@ function ForumPageContent() {
             : Promise.resolve({ data: null, error: null }),
         ]);
 
-      setIsAdmin(myProfileRes.data?.platform_role === 'admin');
+      setIsAdmin(isAdminPlatformRole(myProfileRes.data?.platform_role));
 
       if (forumsRes.error) console.error('Forums fetch error:', forumsRes.error);
       if (threadsRes.error) console.error('Threads fetch error:', threadsRes.error);
@@ -326,6 +330,15 @@ function ForumPageContent() {
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
   }, [threads, activePill, selectedForumId, searchQuery]);
+
+  const handleOpenReport = (target: ReportModalTarget) => {
+    if (!currentUserId) {
+      toast.info('Şikayet bildirmek için giriş yapmalısınız.');
+      router.push('/login');
+      return;
+    }
+    setReportTarget(target);
+  };
 
   const handleOpenCreateForum = () => {
     if (!currentUserId) {
@@ -1212,6 +1225,20 @@ function ForumPageContent() {
                                   <Share2 className="h-4 w-4" />
                                   Paylaş
                                 </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  onClick={() =>
+                                    handleOpenReport({
+                                      targetType: 'forum_thread',
+                                      targetId: thread.id,
+                                      targetLabel: thread.title,
+                                    })
+                                  }
+                                  className="cursor-pointer rounded-lg py-2 text-amber-700 dark:text-amber-400 focus:text-amber-700 dark:focus:text-amber-400"
+                                >
+                                  <Flag className="h-4 w-4" />
+                                  Şikayet Et
+                                </DropdownMenuItem>
                                 {isAdmin && (
                                   <>
                                     <DropdownMenuSeparator />
@@ -1519,6 +1546,22 @@ function ForumPageContent() {
                   void handleNativeShare(target);
                 }}
               />
+              <GroupedRow
+                icon={<Flag className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+                iconClassName="bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                title={<span className="text-amber-700 dark:text-amber-400">Şikayet Et</span>}
+                description="Uygunsuz içerik veya spam bildir"
+                showChevron={false}
+                onClick={() => {
+                  const target = mobileActionThread;
+                  setMobileActionThread(null);
+                  handleOpenReport({
+                    targetType: 'forum_thread',
+                    targetId: target.id,
+                    targetLabel: target.title,
+                  });
+                }}
+              />
               {isAdmin && (
                 <>
                   <GroupedRow
@@ -1573,6 +1616,17 @@ function ForumPageContent() {
           )}
         </DrawerContent>
       </Drawer>
+
+      {/* Şikayet Et Modalı / Mobil Çekmecesi */}
+      <ReportModal
+        open={Boolean(reportTarget)}
+        onOpenChange={(open) => {
+          if (!open) setReportTarget(null);
+        }}
+        targetType={reportTarget?.targetType ?? 'forum_thread'}
+        targetId={reportTarget?.targetId ?? ''}
+        targetLabel={reportTarget?.targetLabel}
+      />
 
       {/* Tam Ekran Görsel Lightbox */}
       <ImageLightbox

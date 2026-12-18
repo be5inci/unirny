@@ -27,6 +27,7 @@ import { toast } from 'sonner';
 import { openCommandMenu } from '@/components/common/CommandMenu';
 import { triggerHaptic } from '@/lib/confetti';
 import { AVATAR_UPDATED_EVENT, getInitials } from '@/lib/avatar';
+import { isAdminPlatformRole } from '@/lib/reports';
 
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -229,8 +230,7 @@ export function Navbar() {
         .eq('id', sessionUser.id)
         .maybeSingle();
 
-      const normalizedRole = (profile?.platform_role || '').trim().toLowerCase();
-      const isAdmin = normalizedRole === 'admin' || normalizedRole === 'super_admin';
+      const isAdmin = isAdminPlatformRole(profile?.platform_role);
 
       navAuthCache = {
         userId: sessionUser.id,

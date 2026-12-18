@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Bookmark,
   CornerDownRight,
+  Flag,
   Heart,
   Link2,
   Lock,
@@ -30,6 +31,8 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { GroupedCard, GroupedRow } from '@/components/ui/grouped-list';
 import { FileAttachmentCard } from '@/components/forum/FileAttachmentCard';
 import { ImageLightbox } from '@/components/forum/ImageLightbox';
+import { ReportModal, type ReportModalTarget } from '@/components/common/ReportModal';
+import { isAdminPlatformRole } from '@/lib/reports';
 import {
   ReplyComposer,
   type ReplyComposerSubmitPayload,
@@ -124,6 +127,7 @@ export default function ForumThreadDetailPage() {
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const [mobileThreadMenuOpen, setMobileThreadMenuOpen] = useState(false);
   const [mobileReplyMenu, setMobileReplyMenu] = useState<ForumReply | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
 
   // Yanıt gönderme durumları
   const [submittingReply, setSubmittingReply] = useState(false);
@@ -207,7 +211,7 @@ export default function ForumThreadDetailPage() {
           university: myProf.university,
           department: myProf.department,
         });
-        setIsAdmin(myProf.platform_role === 'admin');
+        setIsAdmin(isAdminPlatformRole(myProf.platform_role));
       } else {
         setCurrentUserProfile(null);
         setIsAdmin(false);
@@ -297,6 +301,14 @@ export default function ForumThreadDetailPage() {
   const redirectToLogin = (reason: string) => {
     toast.info(reason);
     router.push('/login');
+  };
+
+  const handleOpenReport = (target: ReportModalTarget) => {
+    if (!currentUserId) {
+      redirectToLogin('Şikayet bildirmek için giriş yapmalısınız.');
+      return;
+    }
+    setReportTarget(target);
   };
 
   // Beğen (Optimistic + Framer Motion + Haptic)
@@ -711,6 +723,20 @@ export default function ForumThreadDetailPage() {
                     <Link2 className="h-4 w-4" />
                     Bağlantıyı Kopyala
                   </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() =>
+                      handleOpenReport({
+                        targetType: 'forum_reply',
+                        targetId: reply.id,
+                        targetLabel: reply.content?.trim().slice(0, 90) || 'Forum Yanıtı',
+                      })
+                    }
+                    className="cursor-pointer rounded-lg py-2 text-amber-700 dark:text-amber-400 focus:text-amber-700 dark:focus:text-amber-400"
+                  >
+                    <Flag className="h-4 w-4" />
+                    Şikayet Et
+                  </DropdownMenuItem>
                   {isAdmin && (
                     <>
                       <DropdownMenuSeparator />
@@ -990,6 +1016,20 @@ export default function ForumThreadDetailPage() {
                       <Share2 className="h-4 w-4" />
                       Paylaş
                     </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() =>
+                        handleOpenReport({
+                          targetType: 'forum_thread',
+                          targetId: thread.id,
+                          targetLabel: thread.title,
+                        })
+                      }
+                      className="cursor-pointer rounded-lg py-2 text-amber-700 dark:text-amber-400 focus:text-amber-700 dark:focus:text-amber-400"
+                    >
+                      <Flag className="h-4 w-4" />
+                      Şikayet Et
+                    </DropdownMenuItem>
                     {isAdmin && (
                       <>
                         <DropdownMenuSeparator />
@@ -1212,6 +1252,21 @@ export default function ForumThreadDetailPage() {
                 void handleShareThread();
               }}
             />
+            <GroupedRow
+              icon={<Flag className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+              iconClassName="bg-amber-500/12 text-amber-600 dark:text-amber-400"
+              title={<span className="text-amber-700 dark:text-amber-400">Şikayet Et</span>}
+              description="Uygunsuz içerik veya spam bildir"
+              showChevron={false}
+              onClick={() => {
+                setMobileThreadMenuOpen(false);
+                handleOpenReport({
+                  targetType: 'forum_thread',
+                  targetId: thread.id,
+                  targetLabel: thread.title,
+                });
+              }}
+            />
             {isAdmin && (
               <>
                 <GroupedRow
@@ -1289,6 +1344,22 @@ export default function ForumThreadDetailPage() {
                   void handleCopyLink(`reply-${rid}`);
                 }}
               />
+              <GroupedRow
+                icon={<Flag className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+                iconClassName="bg-amber-500/12 text-amber-600 dark:text-amber-400"
+                title={<span className="text-amber-700 dark:text-amber-400">Şikayet Et</span>}
+                description="Bu yanıtı moderasyona bildir"
+                showChevron={false}
+                onClick={() => {
+                  const targetReply = mobileReplyMenu;
+                  setMobileReplyMenu(null);
+                  handleOpenReport({
+                    targetType: 'forum_reply',
+                    targetId: targetReply.id,
+                    targetLabel: targetReply.content?.trim().slice(0, 90) || 'Forum Yanıtı',
+                  });
+                }}
+              />
               {isAdmin && (
                 <GroupedRow
                   icon={<Trash2 className="h-4 w-4 text-destructive" />}
@@ -1337,6 +1408,17 @@ export default function ForumThreadDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Şikayet Et Modalı / Mobil Çekmecesi */}
+      <ReportModal
+        open={Boolean(reportTarget)}
+        onOpenChange={(open) => {
+          if (!open) setReportTarget(null);
+        }}
+        targetType={reportTarget?.targetType ?? 'forum_thread'}
+        targetId={reportTarget?.targetId ?? ''}
+        targetLabel={reportTarget?.targetLabel}
+      />
 
       {/* Tam Ekran Görsel Lightbox */}
       <ImageLightbox

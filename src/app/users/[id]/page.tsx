@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   Award,
   BookOpen,
+  Flag,
   GraduationCap,
   Lock,
   MapPin,
@@ -24,6 +25,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { GroupedCard, GroupedRow } from '@/components/ui/grouped-list';
+import { ReportModal } from '@/components/common/ReportModal';
 import { getInitials } from '@/lib/avatar';
 import { triggerHaptic } from '@/lib/confetti';
 import {
@@ -77,6 +79,7 @@ export default function UserProfilePage() {
   const [followsMe, setFollowsMe] = useState(false);
   const [togglingFollow, setTogglingFollow] = useState(false);
   const [threads, setThreads] = useState<ForumThread[]>([]);
+  const [reportOpen, setReportOpen] = useState(false);
 
   const fetchUserData = useCallback(async () => {
     if (!targetUserId) return;
@@ -250,6 +253,15 @@ export default function UserProfilePage() {
     router.push(`/messages?user=${encodeURIComponent(profile.id)}`);
   };
 
+  const handleReportClick = () => {
+    if (!currentUserId) {
+      toast.info('Şikayet bildirmek için giriş yapmalısınız.');
+      router.push('/login');
+      return;
+    }
+    setReportOpen(true);
+  };
+
   if (loading) {
     return <UserProfileSkeleton />;
   }
@@ -384,6 +396,16 @@ export default function UserProfilePage() {
                     )}
                     <span>Mesaj Gönder</span>
                   </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleReportClick}
+                    className="min-h-11 sm:min-h-10 gap-1.5 text-muted-foreground hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-700 dark:hover:text-amber-400"
+                  >
+                    <Flag className="h-4 w-4" aria-hidden="true" />
+                    <span>Şikayet Et</span>
+                  </Button>
                 </>
               )}
             </div>
@@ -509,6 +531,14 @@ export default function UserProfilePage() {
           </GroupedCard>
         )}
       </section>
+
+      <ReportModal
+        open={reportOpen}
+        onOpenChange={setReportOpen}
+        targetType="user"
+        targetId={profile.id}
+        targetLabel={displayName}
+      />
     </div>
   );
 }

@@ -21,8 +21,19 @@ import {
   UserCircle,
   Sparkles,
   Layers,
-  ArrowRight
+  ArrowRight,
+  Flag,
+  MoreHorizontal
 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ReportModal, type ReportModalTarget } from '@/components/common/ReportModal';
+import { isAdminPlatformRole } from '@/lib/reports';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -118,6 +129,16 @@ function FeedContent() {
   const [postCategory, setPostCategory] = useState('Genel');
   const [isPosting, setIsPosting] = useState(false);
   const [isAnonymous, setIsAnonymous] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportModalTarget | null>(null);
+
+  const handleOpenReport = (target: ReportModalTarget) => {
+    if (!user) {
+      toast.info('Şikayet bildirmek için giriş yapmalısınız.');
+      router.push('/login');
+      return;
+    }
+    setReportTarget(target);
+  };
   
   // Media State
   const [mediaFile, setMediaFile] = useState<File | null>(null);
@@ -1099,7 +1120,11 @@ function FeedContent() {
                   : (post.author?.avatar_url || post.author?.avatar || post.profiles?.avatar_url || post.profiles?.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=random`);
                 
                 return (
-                  <Card key={post.id} className="p-4 sm:p-5 hover:shadow-md transition-shadow rounded-2xl border-border/60">
+                  <Card
+                    key={post.id}
+                    id={`post-${post.id}`}
+                    className="p-4 sm:p-5 hover:shadow-md transition-shadow rounded-2xl border-border/60 scroll-mt-24"
+                  >
                     {/* Post Header */}
                     <div className="flex justify-between items-start gap-2 mb-3">
                       <div className="flex items-center gap-3 min-w-0">
@@ -1148,20 +1173,51 @@ function FeedContent() {
                         </div>
                       </div>
 
-                      {(user?.id === post.author_id ||
-                        currentUserRole === 'super_admin' ||
-                        currentUserRole === 'admin') &&
-                        currentUserRole !== 'viewer' && (
-                        <Button 
-                          variant="ghost" 
-                          size="icon" 
-                          className="h-10 w-10 sm:h-8 sm:w-8 shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10" 
-                          onClick={() => handleDeletePost(post.id)}
-                          title="Gönderiyi Sil"
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Gönderi seçenekleri"
+                              className="h-9 w-9 sm:h-8 sm:w-8 shrink-0 text-muted-foreground hover:text-foreground"
+                            />
+                          }
                         >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                      )}
+                          <MoreHorizontal className="w-4 h-4" />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44 rounded-xl p-1.5">
+                          <DropdownMenuItem
+                            onClick={() =>
+                              handleOpenReport({
+                                targetType: 'post',
+                                targetId: post.id,
+                                targetLabel: post.content?.trim().slice(0, 90) || `${authorName} gönderisi`,
+                              })
+                            }
+                            className="cursor-pointer rounded-lg py-2 text-amber-700 dark:text-amber-400 focus:text-amber-700 dark:focus:text-amber-400"
+                          >
+                            <Flag className="w-4 h-4" />
+                            Şikayet Et
+                          </DropdownMenuItem>
+                          {(user?.id === post.author_id ||
+                            isAdminPlatformRole(currentUserRole)) &&
+                            currentUserRole !== 'viewer' && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() => handleDeletePost(post.id)}
+                                  className="cursor-pointer rounded-lg py-2"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                  Gönderiyi Sil
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
 
                     {/* Post Content */}
@@ -1335,6 +1391,16 @@ function FeedContent() {
           </div>
         </main>
       </div>
+
+      <ReportModal
+        open={Boolean(reportTarget)}
+        onOpenChange={(open) => {
+          if (!open) setReportTarget(null);
+        }}
+        targetType={reportTarget?.targetType ?? 'post'}
+        targetId={reportTarget?.targetId ?? ''}
+        targetLabel={reportTarget?.targetLabel}
+      />
     </div>
   );
 }

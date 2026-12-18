@@ -11,6 +11,7 @@ import {
   AdminUsersModerationSection,
   type AdminProfileRow,
 } from '@/components/admin/AdminUsersModerationSection';
+import { isAdminPlatformRole, normalizePlatformRole } from '@/lib/reports';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -30,7 +31,8 @@ import {
   EyeOff,
   ShieldAlert,
   Sparkles,
-  QrCode
+  QrCode,
+  Flag
 } from 'lucide-react';
 
 const JuniorNightQrTab = dynamic(
@@ -45,15 +47,10 @@ const PollsGiveawaysTab = dynamic(
   () => import('@/components/admin/PollsGiveawaysTab').then((mod) => mod.PollsGiveawaysTab),
   { ssr: false }
 );
-
-function normalizePlatformRole(role?: string | null): string {
-  return (role || '').trim().toLowerCase();
-}
-
-function isAdminPlatformRole(role?: string | null): boolean {
-  const normalized = normalizePlatformRole(role);
-  return normalized === 'admin' || normalized === 'super_admin';
-}
+const AdminReportsTab = dynamic(
+  () => import('@/components/admin/AdminReportsTab').then((mod) => mod.AdminReportsTab),
+  { ssr: false }
+);
 
 export default function AdminPage() {
   const router = useRouter();
@@ -71,6 +68,7 @@ export default function AdminPage() {
   const [recent7DaysCount, setRecent7DaysCount] = useState<number>(0);
   const [projects, setProjects] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
+  const [pendingReportsCount, setPendingReportsCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
 
@@ -177,7 +175,7 @@ export default function AdminPage() {
       supabase
         .from('profiles')
         .select('id', { count: 'exact', head: true })
-        .or('platform_role.ilike.admin,platform_role.ilike.super_admin'),
+        .or('platform_role.ilike.admin,platform_role.ilike.super_admin,platform_role.ilike.founder,platform_role.ilike.kurucu'),
       supabase
         .from('profiles')
         .select('id', { count: 'exact', head: true })
@@ -234,7 +232,8 @@ export default function AdminPage() {
         ,
         { data: projectsData },
         { data: groupsData },
-        { data: aboutData }
+        { data: aboutData },
+        { count: pendingReportsTotal }
       ] = await Promise.all([
         supabase
           .from('announcements')
@@ -266,7 +265,11 @@ export default function AdminPage() {
           .from('site_about')
           .select('id, title, subtitle, story_title, story, mission_title, mission, vision_title, vision, team_title, team_subtitle, team_cards, cta_title, cta_description, cta_button_text, cta_button_link')
           .limit(1)
-          .maybeSingle()
+          .maybeSingle(),
+        supabase
+          .from('reports')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', 'pending')
       ]);
 
       if (annData) setAnnouncements(annData);
@@ -274,6 +277,7 @@ export default function AdminPage() {
       if (eventsData) setEvents(eventsData);
       if (projectsData) setProjects(projectsData);
       if (groupsData) setGroups(groupsData);
+      if (typeof pendingReportsTotal === 'number') setPendingReportsCount(pendingReportsTotal);
       
       if (aboutData) {
         setAboutRecord(aboutData);
@@ -637,17 +641,26 @@ export default function AdminPage() {
 
       <Tabs defaultValue="content" className="w-full">
         <div className="w-full overflow-x-auto pb-1">
-          <TabsList className={`inline-flex sm:grid w-max sm:w-full h-11 sm:h-10 ${isSuperAdmin ? 'sm:max-w-4xl sm:grid-cols-5' : 'sm:max-w-3xl sm:grid-cols-4'}`}>
-            <TabsTrigger value="content" className="px-3">Vitrin & İçerik Yönetimi</TabsTrigger>
-            <TabsTrigger value="moderation" className="px-3">Üye & Moderasyon</TabsTrigger>
-            <TabsTrigger value="communities" className="px-3">Topluluklar ({groups.filter(g => g.status === 'pending').length} Bekleyen)</TabsTrigger>
+          <TabsList className={`inline-flex sm:grid w-max sm:w-full h-11 sm:h-10 ${isSuperAdmin ? 'sm:max-w-5xl sm:grid-cols-6' : 'sm:max-w-4xl sm:grid-cols-5'}`}>
+            <TabsTrigger value="content" className="px-3">Vitrin &amp; İçerik</TabsTrigger>
+            <TabsTrigger value="moderation" className="px-3">Üye &amp; Moderasyon</TabsTrigger>
+            <TabsTrigger value="reports" className="flex items-center gap-1.5 px-3">
+              <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Şikayetler</span>
+              {pendingReportsCount > 0 && (
+                <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums">
+                  {pendingReportsCount}
+                </span>
+              )}
+            </TabsTrigger>
+            <TabsTrigger value="communities" className="px-3">Topluluklar ({groups.filter(g => g.status === 'pending').length})</TabsTrigger>
             <TabsTrigger value="qr" className="flex items-center gap-1.5 px-3">
               <QrCode className="w-3.5 h-3.5" />
               Junior Night QR
             </TabsTrigger>
             {isSuperAdmin && (
               <TabsTrigger value="about" className="px-3 data-[state=active]:bg-purple-600 data-[state=active]:text-white font-medium">
-                Hakkımızda Yönetimi
+                Hakkımızda
               </TabsTrigger>
             )}
           </TabsList>
@@ -1138,6 +1151,16 @@ export default function AdminPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* ======================================================== */}
+        {/* 2.5 ŞİKAYETLER SEKMESİ                                   */}
+        {/* ======================================================== */}
+        <TabsContent value="reports" className="mt-6">
+          <AdminReportsTab
+            currentAdminId={profile?.id}
+            onPendingCountChange={setPendingReportsCount}
+          />
         </TabsContent>
 
         {/* ======================================================== */}
