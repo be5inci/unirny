@@ -7,6 +7,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { createClient } from '@/utils/supabase/client';
+import { hasApprovedProfile } from '@/lib/profile-verification';
+import { IMAGE_INPUT_ACCEPT, MAX_IMAGE_BYTES, validateUploadMetadata } from '@/lib/upload-security';
+import { uploadSecureFile } from '@/lib/upload-client';
 import { Loader2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -38,12 +41,29 @@ export function CreateAdModal({ isOpen, onClose, onSuccess, userId }: CreateAdMo
       const selectedFiles = Array.from(e.target.files);
       if (files.length + selectedFiles.length > 5) {
         toast.error('En fazla 5 fotoğraf yükleyebilirsiniz.');
+        e.target.value = '';
         return;
       }
-      setFiles((prev) => [...prev, ...selectedFiles]);
-      
-      const newPreviews = selectedFiles.map(file => URL.createObjectURL(file));
+
+      const validFiles: File[] = [];
+      for (const file of selectedFiles) {
+        const check = validateUploadMetadata(file.name, file.type, file.size, 'image', MAX_IMAGE_BYTES);
+        if (!check.ok) {
+          toast.error(check.error || 'Yalnızca JPEG, PNG veya WebP (maks. 5 MB) yüklenebilir.');
+          continue;
+        }
+        validFiles.push(file);
+      }
+
+      if (validFiles.length === 0) {
+        e.target.value = '';
+        return;
+      }
+
+      setFiles((prev) => [...prev, ...validFiles]);
+      const newPreviews = validFiles.map((file) => URL.createObjectURL(file));
       setPreviews((prev) => [...prev, ...newPreviews]);
+      e.target.value = '';
     }
   };
 
@@ -62,29 +82,37 @@ export function CreateAdModal({ isOpen, onClose, onSuccess, userId }: CreateAdMo
 
     setLoading(true);
     try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        throw new Error('İlan yayınlamak için giriş yapmalısınız.');
+      }
+
+      const { data: myProfile } = await supabase
+        .from('profiles')
+        .select('platform_role, is_verified')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (!hasApprovedProfile(myProfile)) {
+        throw new Error(
+          'Güvenli bir topluluk için ilan ve buluşma oluşturmadan önce profilinin onaylanmış olması gerekiyor.'
+        );
+      }
+
       const uploadedImageUrls: string[] = [];
-      
-      // Upload images
+
+      // Upload images (EXIF temizlenmiş + UUID dosya adı + sunucu doğrulaması)
       if (files.length > 0) {
         for (const file of files) {
-          const fileExt = file.name.split('.').pop();
-          const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`;
-          const filePath = `${userId}/${fileName}`;
-
-          const { error: uploadError, data } = await supabase.storage
-            .from('market_images')
-            .upload(filePath, file);
-
-          if (uploadError) {
-            throw new Error(`Resim yükleme hatası: ${uploadError.message}`);
-          }
-          
-          if (data) {
-            const { data: publicUrlData } = supabase.storage
-              .from('market_images')
-              .getPublicUrl(data.path);
-            uploadedImageUrls.push(publicUrlData.publicUrl);
-          }
+          const uploaded = await uploadSecureFile({
+            file,
+            bucket: 'market_images',
+            kind: 'image',
+            maxBytes: MAX_IMAGE_BYTES,
+          });
+          uploadedImageUrls.push(uploaded.publicUrl);
         }
       }
 
@@ -170,7 +198,7 @@ export function CreateAdModal({ isOpen, onClose, onSuccess, userId }: CreateAdMo
                 <label className="w-20 h-20 rounded-md border-2 border-dashed flex flex-col items-center justify-center cursor-pointer hover:bg-muted/50 transition-colors">
                   <Upload className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-[10px] text-muted-foreground">Yükle</span>
-                  <input type="file" accept="image/*" multiple className="hidden" onChange={handleFileChange} />
+                  <input type="file" accept={IMAGE_INPUT_ACCEPT} multiple className="hidden" onChange={handleFileChange} />
                 </label>
               )}
             </div>

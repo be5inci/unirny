@@ -95,6 +95,12 @@ export interface AdminProfileRow {
 export const ADMIN_PROFILE_SELECT =
   'id, name, email, avatar_url, avatar, city, university, faculty, major, class_level, purpose, interests, skills, social_links, platform_role, is_verified, karma_score, kvkk_accepted_at, terms_accepted_at, marketing_consent, created_at, updated_at';
 
+export interface UpdatedProfileAuthState {
+  id: string;
+  platform_role: string | null;
+  is_verified: boolean | null;
+}
+
 interface AdminUsersModerationSectionProps {
   users: AdminProfileRow[];
   totalUsersCount: number;
@@ -105,8 +111,14 @@ interface AdminUsersModerationSectionProps {
   isSuperAdmin: boolean;
   currentProfileId?: string | null;
   actionLoadingId: string | null;
-  onUpdateRole: (userId: string, newRole: string) => void;
-  onToggleVerified: (userId: string, nextVerified: boolean) => void;
+  onUpdateRole: (
+    userId: string,
+    newRole: string
+  ) => Promise<UpdatedProfileAuthState | null>;
+  onToggleVerified: (
+    userId: string,
+    nextVerified: boolean
+  ) => Promise<UpdatedProfileAuthState | null>;
   onDeleteUser: (user: AdminProfileRow) => void;
 }
 
@@ -367,6 +379,42 @@ export function AdminUsersModerationSection({
     await copyToClipboard(userId, 'id', 'Kullanıcı ID kopyalandı', 'Kullanıcı ID kopyalanamadı.');
   };
 
+  const applyUpdatedProfileState = (updated?: UpdatedProfileAuthState | null) => {
+    if (!updated) return;
+    setInspectedUser((prev) =>
+      prev && prev.id === updated.id
+        ? {
+            ...prev,
+            platform_role: updated.platform_role,
+            is_verified: updated.is_verified,
+          }
+        : prev
+    );
+    setRemoteSearchUsers((prev) =>
+      prev
+        ? prev.map((row) =>
+            row.id === updated.id
+              ? {
+                  ...row,
+                  platform_role: updated.platform_role,
+                  is_verified: updated.is_verified,
+                }
+              : row
+          )
+        : prev
+    );
+  };
+
+  const handleRoleSelectChange = async (userId: string, newRole: string) => {
+    const updated = await onUpdateRole(userId, newRole);
+    applyUpdatedProfileState(updated);
+  };
+
+  const handleVerifiedButtonToggle = async (userId: string, nextVerified: boolean) => {
+    const updated = await onToggleVerified(userId, nextVerified);
+    applyUpdatedProfileState(updated);
+  };
+
   const renderInspectBody = (u: AdminProfileRow) => {
     const avatarSrc = u.avatar_url || u.avatar || null;
     const displayName = u.name?.trim() || 'İsimsiz Kullanıcı';
@@ -471,7 +519,7 @@ export function AdminUsersModerationSection({
                         return 'user';
                       })()
                     }
-                    onValueChange={(val) => onUpdateRole(u.id, val || 'user')}
+                    onValueChange={(val) => void handleRoleSelectChange(u.id, val || 'user')}
                   >
                     <SelectTrigger className="w-[175px] rounded-xl bg-background">
                       <SelectValue />
@@ -495,7 +543,7 @@ export function AdminUsersModerationSection({
                   size="sm"
                   variant={u.is_verified ? 'secondary' : 'outline'}
                   disabled={actionLoadingId === u.id}
-                  onClick={() => onToggleVerified(u.id, !Boolean(u.is_verified))}
+                  onClick={() => void handleVerifiedButtonToggle(u.id, !Boolean(u.is_verified))}
                   className={`gap-1.5 ${
                     u.is_verified
                       ? 'border border-sky-500/30 bg-sky-500/15 text-sky-700 hover:bg-sky-500/25 dark:text-sky-300'
@@ -940,7 +988,7 @@ export function AdminUsersModerationSection({
                                 variant={u.is_verified ? 'secondary' : 'outline'}
                                 size="sm"
                                 disabled={actionLoadingId === u.id}
-                                onClick={() => onToggleVerified(u.id, !Boolean(u.is_verified))}
+                                onClick={() => void handleVerifiedButtonToggle(u.id, !Boolean(u.is_verified))}
                                 aria-label={
                                   u.is_verified
                                     ? `${displayName} mavi tikini kaldır`
@@ -979,7 +1027,7 @@ export function AdminUsersModerationSection({
                                           ? 'viewer'
                                           : 'user'
                                 }
-                                onValueChange={(val) => onUpdateRole(u.id || '', val || 'user')}
+                                onValueChange={(val) => void handleRoleSelectChange(u.id || '', val || 'user')}
                               >
                                 <SelectTrigger className="w-[155px] rounded-xl">
                                   <SelectValue />

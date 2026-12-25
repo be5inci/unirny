@@ -492,74 +492,77 @@ export default function AdminPage() {
   };
 
   // --- 4. Moderation Actions (Rol Hiyerarşisi: super_admin > admin > moderator > user) ---
-  const handleUpdateRole = async (userId: string, newRole: string) => {
+  const handleUpdateRole = async (targetUserId: string, newRole: string) => {
     if (!isFullAdmin) {
       toast.error('Kullanıcı rollerini yalnızca yöneticiler değiştirebilir.');
-      return;
+      return null;
     }
 
-    if (!userId) {
+    if (!targetUserId) {
       toast.error('Geçersiz kullanıcı kimliği.');
-      return;
+      return null;
     }
 
-    const targetUser = users.find(u => u.id === userId);
+    const targetUser = users.find((u) => u.id === targetUserId);
     const normalizedTargetRole = normalizePlatformRole(targetUser?.platform_role);
     const normalizedNewRole = normalizePlatformRole(newRole);
 
     if (normalizedTargetRole && normalizedTargetRole === normalizedNewRole) {
-      return;
+      return null;
     }
 
     // Normal adminler super_admin olan birinin rolünü değiştiremez
     if (normalizedTargetRole === 'super_admin' && !isSuperAdmin) {
       toast.error('Normal yöneticiler, süper yöneticinin rolünü değiştiremez.');
-      return;
+      return null;
     }
 
     // Normal adminler başka bir kullanıcıyı super_admin yapamaz
     if (normalizedNewRole === 'super_admin' && !isSuperAdmin) {
       toast.error('Yalnızca süper yöneticiler başka bir kullanıcıya süper yönetici rolü atayabilir.');
-      return;
+      return null;
     }
 
     const shouldAutoVerify = ['moderator', 'admin', 'super_admin'].includes(normalizedNewRole);
 
-    setActionLoadingId(userId);
+    setActionLoadingId(targetUserId);
     try {
-      const { error: rpcError } = await supabase.rpc('update_user_platform_role', {
-        target_user_id: userId,
-        new_role: normalizedNewRole,
-      });
-
-      if (rpcError) {
-        // Eski RPC 'moderator' değerini tanımıyorsa doğrudan profiles update fallback'i dene
-        const { error: directError } = await supabase
-          .from('profiles')
-          .update({
-            platform_role: normalizedNewRole,
-            ...(shouldAutoVerify ? { is_verified: true } : {}),
-          })
-          .eq('id', userId);
-
-        if (directError) {
-          toast.error('Rol güncellenemedi: ' + (directError.message || rpcError.message));
-          return;
-        }
-      } else if (shouldAutoVerify) {
-        await supabase
-          .from('profiles')
-          .update({ is_verified: true })
-          .eq('id', userId);
+      const updatePayload: { platform_role: string; is_verified?: boolean } = {
+        platform_role: normalizedNewRole,
+      };
+      if (shouldAutoVerify) {
+        updatePayload.is_verified = true;
       }
 
-      setUsers(prevUsers =>
-        prevUsers.map(u =>
-          u.id === userId
+      const { data, error } = await supabase
+        .from('profiles')
+        .update(updatePayload)
+        .eq('id', targetUserId)
+        .select('id, platform_role, is_verified');
+
+      if (error) {
+        toast.error('Rol güncellenemedi: ' + error.message);
+        return null;
+      }
+
+      if (!data || data.length === 0) {
+        toast.error('Rol güncellenemedi: Yetki veya RLS engeli');
+        return null;
+      }
+
+      const updated = data[0] as {
+        id: string;
+        platform_role: string | null;
+        is_verified: boolean | null;
+      };
+
+      setUsers((prevUsers) =>
+        prevUsers.map((u) =>
+          u.id === updated.id
             ? {
                 ...u,
-                platform_role: normalizedNewRole,
-                ...(shouldAutoVerify ? { is_verified: true } : {}),
+                platform_role: updated.platform_role,
+                is_verified: updated.is_verified,
               }
             : u
         )
@@ -570,44 +573,70 @@ export default function AdminPage() {
           : 'Kullanıcı rolü güncellendi.'
       );
       await fetchUsers();
+      return updated;
     } catch (err: any) {
       toast.error('Rol güncellenemedi: ' + (err?.message || 'Bilinmeyen bir hata oluştu.'));
+      return null;
     } finally {
       setActionLoadingId(null);
     }
   };
 
   // --- 4.1. Mavi Tik Ver / Kaldır (Yalnızca Admin / Super Admin) ---
-  const handleToggleVerified = async (userId: string, nextVerified: boolean) => {
+  const handleToggleVerified = async (targetUserId: string, nextVerified: boolean) => {
     if (!isFullAdmin) {
       toast.error('Mavi tik yetkisi yalnızca yöneticilere aittir.');
-      return;
+      return null;
     }
 
-    const targetUser = users.find((u) => u.id === userId);
+    const targetUser = users.find((u) => u.id === targetUserId);
     if (normalizePlatformRole(targetUser?.platform_role) === 'super_admin' && !isSuperAdmin) {
       toast.error('Normal yöneticiler süper yöneticinin doğrulama durumunu değiştiremez.');
-      return;
+      return null;
     }
 
-    setActionLoadingId(userId);
+    setActionLoadingId(targetUserId);
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('profiles')
         .update({ is_verified: nextVerified })
-        .eq('id', userId);
+        .eq('id', targetUserId)
+        .select('id, platform_role, is_verified');
 
       if (error) {
         toast.error('Doğrulama durumu güncellenemedi: ' + error.message);
-        return;
+        return null;
       }
 
+      if (!data || data.length === 0) {
+        toast.error('Rol güncellenemedi: Yetki veya RLS engeli');
+        return null;
+      }
+
+      const updated = data[0] as {
+        id: string;
+        platform_role: string | null;
+        is_verified: boolean | null;
+      };
+
       setUsers((prevUsers) =>
-        prevUsers.map((u) => (u.id === userId ? { ...u, is_verified: nextVerified } : u))
+        prevUsers.map((u) =>
+          u.id === updated.id
+            ? {
+                ...u,
+                platform_role: updated.platform_role,
+                is_verified: updated.is_verified,
+              }
+            : u
+        )
       );
-      toast.success(nextVerified ? 'Kullanıcıya mavi tik verildi.' : 'Kullanıcının mavi tiki kaldırıldı.');
+      toast.success(
+        updated.is_verified ? 'Kullanıcıya mavi tik verildi.' : 'Kullanıcının mavi tiki kaldırıldı.'
+      );
+      return updated;
     } catch (err: any) {
       toast.error('Doğrulama durumu güncellenemedi: ' + (err?.message || 'Bilinmeyen hata'));
+      return null;
     } finally {
       setActionLoadingId(null);
     }

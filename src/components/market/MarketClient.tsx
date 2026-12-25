@@ -2,8 +2,11 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { MarketFilters, FilterState } from './MarketFilters';
 import { MarketItemCard, MarketItem } from './MarketItemCard';
+import { ProfileVerificationModal } from '@/components/common/ProfileVerificationModal';
+import { hasApprovedProfile } from '@/lib/profile-verification';
 import { Button } from '@/components/ui/button';
 import { PlusCircle, Loader2 } from 'lucide-react';
 import { createClient } from '@/utils/supabase/client';
@@ -29,6 +32,7 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
   const [filteredItems, setFilteredItems] = useState<MarketItem[]>(initialItems);
   const [loading, setLoading] = useState(false);
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
 
   const [filters, setFilters] = useState<FilterState>({
     category: '',
@@ -40,17 +44,35 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MarketItem | null>(null);
+  const [verificationModalOpen, setVerificationModalOpen] = useState(false);
 
   const handleOpenCreateModal = async () => {
-    if (!currentUserId) {
-      toast.error('İlan vermek için giriş yapmalısınız.');
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      toast.info('İlan vermek için giriş yapmalısınız.');
+      router.push('/login');
       return;
     }
-    const { data: profile } = await supabase.from('profiles').select('platform_role').eq('id', currentUserId).single();
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('platform_role, is_verified')
+      .eq('id', user.id)
+      .maybeSingle();
+
     if (profile?.platform_role === 'viewer') {
       toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
       return;
     }
+
+    if (!hasApprovedProfile(profile)) {
+      setVerificationModalOpen(true);
+      return;
+    }
+
     setIsCreateModalOpen(true);
   };
 
@@ -111,7 +133,7 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
           <p className="text-muted-foreground mt-1">Kampüs içi ikinci el eşya, ders kitabı ve ekipman alım satımı.</p>
         </div>
         
-        <Button onClick={() => setIsCreateModalOpen(true)} className="w-full md:w-auto">
+        <Button onClick={() => void handleOpenCreateModal()} className="w-full md:w-auto">
           <PlusCircle className="mr-2 h-4 w-4" />
           İlan Ver
         </Button>
@@ -172,6 +194,11 @@ export function MarketClient({ initialItems, currentUserId }: MarketClientProps)
           onItemUpdated={fetchItems}
         />
       )}
+
+      <ProfileVerificationModal
+        open={verificationModalOpen}
+        onOpenChange={setVerificationModalOpen}
+      />
     </div>
   );
 }

@@ -273,6 +273,15 @@ export function AdminReportsTab({
                 : 'Gönderi silinmiş veya bulunamadı',
               missing: !post,
             };
+          } else if (r.target_type === 'other' && r.reason === 'Profil Onayı Talebi') {
+            const requester = profilesMap.get(r.reporter_id);
+            target = {
+              href: `/users/${r.reporter_id}`,
+              label: 'Profile Git',
+              preview: requester
+                ? `${requester.name || 'Üye'} — Üye & Moderasyon sekmesinden Mavi Tik verebilirsiniz`
+                : 'Profil Onayı Talebi',
+            };
           }
 
           return {

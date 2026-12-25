@@ -20,7 +20,13 @@ interface ItemDetailModalProps {
   onItemUpdated: () => void;
 }
 
-export function ItemDetailModal({ item, isOpen, onClose, currentUserId, onItemUpdated }: ItemDetailModalProps) {
+export function ItemDetailModal({
+  item,
+  isOpen,
+  onClose,
+  currentUserId,
+  onItemUpdated,
+}: ItemDetailModalProps) {
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [isUpdating, setIsUpdating] = useState(false);
   const supabase = createClient();
@@ -197,9 +203,12 @@ export function ItemDetailModal({ item, isOpen, onClose, currentUserId, onItemUp
               ) : (
                 <>
                   {whatsappUrl && (
-                    <Button className="w-full bg-[#25D366] hover:bg-[#20b958] text-white" render={<a href={whatsappUrl} target="_blank" rel="noopener noreferrer" />}>
-                        <MessageCircle className="w-4 h-4 mr-2" />
-                        WhatsApp'tan Ulaş
+                    <Button
+                      className="w-full bg-[#25D366] hover:bg-[#20b958] text-white"
+                      render={<a href={whatsappUrl} target="_blank" rel="noopener noreferrer" />}
+                    >
+                      <MessageCircle className="w-4 h-4 mr-2" />
+                      WhatsApp&apos;tan Ulaş
                     </Button>
                   )}
                   <Button variant={whatsappUrl ? "outline" : "default"} className="w-full" render={<Link href={`/profile/${item.user_id}`} />}>

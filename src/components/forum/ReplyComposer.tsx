@@ -14,9 +14,13 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
-
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
-const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+import {
+  DOCUMENT_INPUT_ACCEPT,
+  IMAGE_INPUT_ACCEPT,
+  MAX_DOCUMENT_BYTES,
+  MAX_IMAGE_BYTES,
+  validateUploadMetadata,
+} from '@/lib/upload-security';
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -71,14 +75,9 @@ export function ReplyComposer({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Lütfen geçerli bir görsel dosyası seçin.');
-      e.target.value = '';
-      return;
-    }
-
-    if (file.size > MAX_IMAGE_SIZE) {
-      toast.error('Görsel boyutu en fazla 10 MB olabilir.');
+    const check = validateUploadMetadata(file.name, file.type, file.size, 'image', MAX_IMAGE_BYTES);
+    if (!check.ok) {
+      toast.error(check.error || 'Lütfen geçerli bir JPEG, PNG veya WebP görseli seçin.');
       e.target.value = '';
       return;
     }
@@ -105,8 +104,15 @@ export function ReplyComposer({
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > MAX_FILE_SIZE) {
-      toast.error('Dosya boyutu en fazla 20 MB olabilir.');
+    const check = validateUploadMetadata(
+      file.name,
+      file.type,
+      file.size,
+      'document',
+      MAX_DOCUMENT_BYTES
+    );
+    if (!check.ok) {
+      toast.error(check.error || 'Yalnızca PDF veya DOCX belgeleri yüklenebilir.');
       e.target.value = '';
       return;
     }
@@ -213,7 +219,7 @@ export function ReplyComposer({
       <input
         ref={imageInputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_INPUT_ACCEPT}
         onChange={handleImageChange}
         className="hidden"
         disabled={submitting}
@@ -221,7 +227,7 @@ export function ReplyComposer({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip,.rar"
+        accept={DOCUMENT_INPUT_ACCEPT}
         onChange={handleFileChange}
         className="hidden"
         disabled={submitting}

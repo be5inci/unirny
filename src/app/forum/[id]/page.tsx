@@ -63,12 +63,12 @@ import {
 import { useIsMobile } from '@/hooks/use-is-mobile';
 import { fireSubtleConfetti, triggerHaptic } from '@/lib/confetti';
 import { getInitials } from '@/lib/avatar';
+import { uploadSecureFile } from '@/lib/upload-client';
 import {
   buildReplyTree,
   formatFullDateTime,
   formatRelativeTime,
   getFileNameFromUrl,
-  sanitizeStorageFileName,
   type Forum,
   type ForumAuthorProfile,
   type ForumReply,
@@ -422,25 +422,13 @@ export default function ForumThreadDetailPage() {
 
   const uploadReplyAttachment = async (file: File, folder: 'images' | 'files') => {
     if (!currentUserId) throw new Error('Oturum bulunamadı.');
-    const safeName = sanitizeStorageFileName(file.name);
-    const storagePath = `${currentUserId}/replies/${folder}/${Date.now()}-${safeName}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from('forum-uploads')
-      .upload(storagePath, file, {
-        cacheControl: '3600',
-        upsert: false,
-      });
-
-    if (uploadError) {
-      throw new Error(uploadError.message);
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from('forum-uploads')
-      .getPublicUrl(storagePath);
-
-    return publicUrlData.publicUrl;
+    const result = await uploadSecureFile({
+      file,
+      bucket: 'forum-uploads',
+      kind: folder === 'images' ? 'image' : 'document',
+      folder: `replies/${folder}`,
+    });
+    return result.publicUrl;
   };
 
   // Ortak yanıt ekleme (düz veya iç içe parent_id + isteğe bağlı görsel/dosya)

@@ -18,6 +18,8 @@ import { createClient } from '@/utils/supabase/client';
 import { normalizeExternalUrl, type TeamMember } from '@/lib/about';
 import { getInitials } from '@/lib/avatar';
 import { triggerHaptic } from '@/lib/confetti';
+import { MAX_IMAGE_BYTES, validateUploadMetadata } from '@/lib/upload-security';
+import { uploadSecureFile } from '@/lib/upload-client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -131,47 +133,28 @@ export function TeamMembersManager() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      toast.error('Yalnızca PNG, JPEG veya WebP formatında görsel yükleyebilirsiniz.');
-      e.target.value = '';
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error('Görsel boyutu en fazla 5 MB olabilir.');
+    const check = validateUploadMetadata(file.name, file.type, file.size, 'image', MAX_IMAGE_BYTES);
+    if (!check.ok) {
+      toast.error(check.error || 'Yalnızca JPEG, PNG veya WebP formatında görsel yükleyebilirsiniz.');
       e.target.value = '';
       return;
     }
 
     setUploadingImage(true);
     try {
-      const extMap: Record<string, string> = {
-        'image/png': 'png',
-        'image/jpeg': 'jpg',
-        'image/webp': 'webp',
-      };
-      const ext = extMap[file.type] || file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const storagePath = `team/${Date.now()}.${ext}`;
+      const { publicUrl } = await uploadSecureFile({
+        file,
+        bucket: 'avatars',
+        kind: 'image',
+        folder: 'team',
+        maxBytes: MAX_IMAGE_BYTES,
+      });
 
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(storagePath, file, {
-          cacheControl: '3600',
-          upsert: false,
-        });
-
-      if (uploadError) {
-        toast.error('Görsel yüklenemedi: ' + uploadError.message);
-        return;
-      }
-
-      const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(storagePath);
-      setForm((prev) => ({ ...prev, avatar_url: urlData.publicUrl }));
+      setForm((prev) => ({ ...prev, avatar_url: publicUrl }));
       triggerHaptic(8);
       toast.success('Görsel yüklendi');
-    } catch {
-      toast.error('Görsel yüklenirken beklenmeyen bir hata oluştu.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Görsel yüklenirken beklenmeyen bir hata oluştu.');
     } finally {
       setUploadingImage(false);
       e.target.value = '';

@@ -7,8 +7,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import { toast } from 'sonner';
 import { Loader2, UserRound } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { getInitials } from '@/lib/avatar';
 import { VerifiedBadge } from '@/components/common/VerifiedBadge';
+import { ProfileVerificationModal } from '@/components/common/ProfileVerificationModal';
+import { hasApprovedProfile } from '@/lib/profile-verification';
 
 import dynamic from 'next/dynamic';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
@@ -60,7 +63,39 @@ export default function MatchingPage() {
   const [isSubmittingMeetup, setIsSubmittingMeetup] = useState(false);
   const [selectedDmUser, setSelectedDmUser] = useState<any>(null);
   const [isDmModalOpen, setIsDmModalOpen] = useState(false);
+  const [verificationModalOpen, setVerificationModalOpen] = useState(false);
   const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+
+  async function verifyProfileForMeetupCreation() {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      toast.info('Buluşma oluşturmak için giriş yapmalısınız.');
+      router.push('/login');
+      return null;
+    }
+
+    const { data: myProfile } = await supabase
+      .from('profiles')
+      .select('platform_role, is_verified')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (myProfile?.platform_role === 'viewer') {
+      toast.error('İzleyici hesabıyla işlem yapamazsınız, yalnızca görüntüleme yetkiniz var.');
+      return null;
+    }
+
+    if (!hasApprovedProfile(myProfile)) {
+      setVerificationModalOpen(true);
+      return null;
+    }
+
+    return user;
+  }
 
   const form = useForm<MeetupFormValues>({
     resolver: zodResolver(meetupSchema),
@@ -143,9 +178,9 @@ export default function MatchingPage() {
     setIsSubmittingMeetup(true);
 
     try {
-      const { data: { user } } = await supabase.auth.getUser();
+      const user = await verifyProfileForMeetupCreation();
       if (!user) {
-        toast.error('Lütfen giriş yapın.');
+        setOpenMeetupModal(false);
         return;
       }
 
@@ -180,9 +215,12 @@ export default function MatchingPage() {
   }
 
   async function toggleRsvp(meetupId: string) {
-    const { data: { user } } = await supabase.auth.getUser();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
     if (!user) {
-      toast.error('Giriş yapmalısınız.');
+      toast.info('Buluşmaya katılmak için giriş yapmalısınız.');
+      router.push('/login');
       return;
     }
 
@@ -359,14 +397,18 @@ export default function MatchingPage() {
         <TabsContent value="meetups">
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-xl font-semibold">Şehrinizdeki Buluşmalar</h2>
-            <Dialog open={openMeetupModal} onOpenChange={(open) => { if (!isSubmittingMeetup) setOpenMeetupModal(open); }}>
-              <DialogTrigger
-                render={
-                  <Button>
-                    + Yeni Buluşma Organize Et
-                  </Button>
+            <Button
+              type="button"
+              onClick={async () => {
+                const user = await verifyProfileForMeetupCreation();
+                if (user) {
+                  setOpenMeetupModal(true);
                 }
-              />
+              }}
+            >
+              + Yeni Buluşma Organize Et
+            </Button>
+            <Dialog open={openMeetupModal} onOpenChange={(open) => { if (!isSubmittingMeetup) setOpenMeetupModal(open); }}>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Yeni Buluşma</DialogTitle>
@@ -537,6 +579,11 @@ export default function MatchingPage() {
           targetUser={selectedDmUser}
         />
       )}
+
+      <ProfileVerificationModal
+        open={verificationModalOpen}
+        onOpenChange={setVerificationModalOpen}
+      />
     </div>
   );
 }

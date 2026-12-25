@@ -14,6 +14,8 @@ import { User, BookOpen, Edit, MapPin, GraduationCap, Star, Award, Heart, Messag
 import { GroupedCard, GroupedRow } from "@/components/ui/grouped-list";
 import { emitAvatarUpdated, extractAvatarStoragePath, getInitials } from "@/lib/avatar";
 import { triggerHaptic } from "@/lib/confetti";
+import { IMAGE_INPUT_ACCEPT, MAX_IMAGE_BYTES, validateUploadMetadata } from "@/lib/upload-security";
+import { uploadSecureFile } from "@/lib/upload-client";
 import Link from "next/link";
 import { createClient } from "@/utils/supabase/client";
 import { toast } from 'sonner';
@@ -137,46 +139,21 @@ export default function ProfilePage() {
     const file = e.target.files?.[0];
     if (!file || !authUser) return;
 
-    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      toast.error('Yalnızca PNG, JPEG veya WebP formatında fotoğraf yükleyebilirsiniz.');
-      e.target.value = '';
-      return;
-    }
-
-    const maxSizeBytes = 2 * 1024 * 1024; // 2 MB
-    if (file.size > maxSizeBytes) {
-      toast.error('Profil fotoğrafı en fazla 2 MB olabilir.');
+    const check = validateUploadMetadata(file.name, file.type, file.size, 'image', MAX_IMAGE_BYTES);
+    if (!check.ok) {
+      toast.error(check.error || 'Yalnızca JPEG, PNG veya WebP formatında fotoğraf yükleyebilirsiniz.');
       e.target.value = '';
       return;
     }
 
     setUploadingAvatar(true);
     try {
-      const extMap: Record<string, string> = {
-        'image/png': 'png',
-        'image/jpeg': 'jpg',
-        'image/webp': 'webp',
-      };
-      const ext = extMap[file.type] || file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const filePath = `${authUser.id}/avatar-${Date.now()}.${ext}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, file, {
-          cacheControl: '3600',
-          upsert: true,
-        });
-
-      if (uploadError) {
-        toast.error('Fotoğraf yüklenemedi: ' + uploadError.message);
-        return;
-      }
-
-      const { data: publicUrlData } = supabase.storage
-        .from('avatars')
-        .getPublicUrl(filePath);
-      const newAvatarUrl = publicUrlData.publicUrl;
+      const { publicUrl: newAvatarUrl, storagePath: filePath } = await uploadSecureFile({
+        file,
+        bucket: 'avatars',
+        kind: 'image',
+        maxBytes: MAX_IMAGE_BYTES,
+      });
 
       const { error: updateError } = await supabase
         .from('profiles')
@@ -198,8 +175,8 @@ export default function ProfilePage() {
       emitAvatarUpdated(newAvatarUrl);
       triggerHaptic(10);
       toast.success('Profil fotoğrafı güncellendi');
-    } catch {
-      toast.error('Fotoğraf yüklenirken beklenmeyen bir hata oluştu.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Fotoğraf yüklenirken beklenmeyen bir hata oluştu.');
     } finally {
       setUploadingAvatar(false);
       e.target.value = '';
@@ -290,7 +267,7 @@ export default function ProfilePage() {
               <input
                 ref={avatarInputRef}
                 type="file"
-                accept="image/png,image/jpeg,image/webp"
+                accept={IMAGE_INPUT_ACCEPT}
                 onChange={handleAvatarFileChange}
                 className="hidden"
                 disabled={uploadingAvatar || removingAvatar}
@@ -337,7 +314,7 @@ export default function ProfilePage() {
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
                   disabled={uploadingAvatar || removingAvatar}
-                  title="Fotoğrafı değiştir (PNG, JPEG, WebP - maks. 2 MB)"
+                  title="Fotoğrafı değiştir (JPEG, PNG, WebP - maks. 5 MB)"
                   aria-label="Fotoğraf yükle veya değiştir"
                   className="absolute right-1 bottom-1 flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground shadow-md transition-all duration-150 hover:bg-primary/90 active:scale-90 disabled:opacity-60"
                 >
@@ -480,6 +457,12 @@ export default function ProfilePage() {
             title="Şifre ve Güvenlik"
             description="E-posta üzerinden şifre sıfırlama bağlantısı iste"
             href="/forgot-password"
+          />
+          <GroupedRow
+            icon={<ShieldCheck className="h-4 w-4" />}
+            title="Hesap Ayarları, Profil Onayı & KVKK"
+            description="Profil onayı talebi ve kalıcı hesap silme işlemleri"
+            href="/settings"
           />
           <GroupedRow
             icon={<ShieldCheck className="h-4 w-4" />}

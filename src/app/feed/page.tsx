@@ -35,6 +35,8 @@ import {
 import { ReportModal, type ReportModalTarget } from '@/components/common/ReportModal';
 import { VerifiedBadge } from '@/components/common/VerifiedBadge';
 import { isStaffPlatformRole } from '@/lib/reports';
+import { IMAGE_INPUT_ACCEPT, MAX_IMAGE_BYTES, validateUploadMetadata } from '@/lib/upload-security';
+import { uploadSecureFile } from '@/lib/upload-client';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -392,9 +394,11 @@ function FeedContent() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
-      if (file.size > 5 * 1024 * 1024) {
-         toast.error("Görsel 5MB'dan küçük olmalıdır.");
-         return;
+      const check = validateUploadMetadata(file.name, file.type, file.size, 'image', MAX_IMAGE_BYTES);
+      if (!check.ok) {
+        toast.error(check.error || 'Yalnızca JPEG, PNG veya WebP (maks. 5 MB) yüklenebilir.');
+        e.target.value = '';
+        return;
       }
       setMediaFile(file);
       setMediaPreview(URL.createObjectURL(file));
@@ -445,25 +449,21 @@ function FeedContent() {
     let uploadedMediaUrl: string | null = null;
 
     try {
-      // 1. Upload Media
+      // 1. Upload Media (EXIF temizlenmiş + UUID dosya adı + sunucu doğrulaması)
       if (mediaFile) {
-        const fileExt = mediaFile.name.split('.').pop();
-        const fileName = `${Math.random()}.${fileExt}`;
-        const filePath = `${user.id}/${fileName}`;
-
-        const { error: uploadError } = await supabase.storage
-          .from('feed_media')
-          .upload(filePath, mediaFile);
-
-        if (uploadError) {
-          toast.error('Görsel yüklenemedi: ' + uploadError.message);
-          console.error("Upload Error:", uploadError);
+        try {
+          const uploaded = await uploadSecureFile({
+            file: mediaFile,
+            bucket: 'feed_media',
+            kind: 'image',
+            maxBytes: MAX_IMAGE_BYTES,
+          });
+          uploadedMediaUrl = uploaded.publicUrl;
+        } catch (uploadErr: any) {
+          toast.error(uploadErr?.message || 'Görsel yüklenemedi.');
           setIsPosting(false);
           return;
         }
-
-        const { data: publicUrlData } = supabase.storage.from('feed_media').getPublicUrl(filePath);
-        uploadedMediaUrl = publicUrlData.publicUrl;
       }
 
       // 2. Extract Hashtags
@@ -1038,7 +1038,7 @@ function FeedContent() {
 
                   <div className="flex flex-wrap justify-between items-center gap-3 pt-2 border-t">
                     <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                      <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleFileChange} />
+                      <input type="file" ref={fileInputRef} className="hidden" accept={IMAGE_INPUT_ACCEPT} onChange={handleFileChange} />
                       <Button variant="ghost" size="sm" className="h-8 px-2 text-muted-foreground hover:text-primary text-xs" onClick={() => fileInputRef.current?.click()}>
                         <ImageIcon className="w-3.5 h-3.5 mr-1.5" />
                         Medya

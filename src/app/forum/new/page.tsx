@@ -29,11 +29,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { sanitizeStorageFileName, type Forum } from '@/lib/forum';
+import { type Forum } from '@/lib/forum';
 import { fireSubtleConfetti } from '@/lib/confetti';
-
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024; // 10 MB
-const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+import {
+  DOCUMENT_INPUT_ACCEPT,
+  IMAGE_INPUT_ACCEPT,
+  MAX_DOCUMENT_BYTES,
+  MAX_IMAGE_BYTES,
+  validateUploadMetadata,
+} from '@/lib/upload-security';
+import { uploadSecureFile } from '@/lib/upload-client';
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -147,14 +152,9 @@ function NewThreadPageContent() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      toast.error('Lütfen geçerli bir görsel dosyası seçin.');
-      e.target.value = '';
-      return;
-    }
-
-    if (file.size > MAX_IMAGE_SIZE) {
-      toast.error('Görsel boyutu en fazla 10 MB olabilir.');
+    const check = validateUploadMetadata(file.name, file.type, file.size, 'image', MAX_IMAGE_BYTES);
+    if (!check.ok) {
+      toast.error(check.error || 'Geçersiz görsel dosyası.');
       e.target.value = '';
       return;
     }
@@ -181,8 +181,15 @@ function NewThreadPageContent() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > MAX_FILE_SIZE) {
-      toast.error('Dosya boyutu en fazla 20 MB olabilir.');
+    const check = validateUploadMetadata(
+      file.name,
+      file.type,
+      file.size,
+      'document',
+      MAX_DOCUMENT_BYTES
+    );
+    if (!check.ok) {
+      toast.error(check.error || 'Yalnızca PDF veya DOCX dosyaları yüklenebilir.');
       e.target.value = '';
       return;
     }
@@ -199,25 +206,13 @@ function NewThreadPageContent() {
 
   const uploadToForumBucket = async (file: File, folder: 'images' | 'files') => {
     if (!userId) throw new Error('Oturum bulunamadı.');
-    const safeName = sanitizeStorageFileName(file.name);
-    const storagePath = `${userId}/${folder}/${Date.now()}-${safeName}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from('forum-uploads')
-      .upload(storagePath, file, {
-        cacheControl: '3600',
-        upsert: false,
-      });
-
-    if (uploadError) {
-      throw new Error(uploadError.message);
-    }
-
-    const { data: publicUrlData } = supabase.storage
-      .from('forum-uploads')
-      .getPublicUrl(storagePath);
-
-    return publicUrlData.publicUrl;
+    const result = await uploadSecureFile({
+      file,
+      bucket: 'forum-uploads',
+      kind: folder === 'images' ? 'image' : 'document',
+      folder,
+    });
+    return result.publicUrl;
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -417,13 +412,13 @@ function NewThreadPageContent() {
                       <ImagePlus className="h-4 w-4 text-primary" />
                       Görsel Ekle
                     </Label>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">Maks. 10 MB</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">Maks. 5 MB</span>
                   </div>
 
                   <input
                     ref={imageInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={IMAGE_INPUT_ACCEPT}
                     onChange={handleImageChange}
                     className="hidden"
                     disabled={submitting}
@@ -469,13 +464,13 @@ function NewThreadPageContent() {
                       <Paperclip className="h-4 w-4 text-primary" />
                       Dosya Ekle
                     </Label>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">Maks. 20 MB</span>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">Maks. 10 MB</span>
                   </div>
 
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.zip,.rar"
+                    accept={DOCUMENT_INPUT_ACCEPT}
                     onChange={handleFileChange}
                     className="hidden"
                     disabled={submitting}

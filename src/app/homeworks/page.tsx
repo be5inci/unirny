@@ -3,6 +3,12 @@
 import { useEffect, useState, Suspense } from 'react';
 import { createClient } from '@/utils/supabase/client';
 import { toast } from 'sonner';
+import {
+  DOCUMENT_INPUT_ACCEPT,
+  MAX_DOCUMENT_BYTES,
+  validateUploadMetadata,
+} from '@/lib/upload-security';
+import { uploadSecureFile } from '@/lib/upload-client';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -122,7 +128,20 @@ function HomeworksContent() {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      setSelectedFile(e.target.files[0]);
+      const file = e.target.files[0];
+      const check = validateUploadMetadata(
+        file.name,
+        file.type,
+        file.size,
+        'document',
+        MAX_DOCUMENT_BYTES
+      );
+      if (!check.ok) {
+        toast.error(check.error || 'Yalnızca PDF veya DOCX (maks. 10 MB) yüklenebilir.');
+        e.target.value = '';
+        return;
+      }
+      setSelectedFile(file);
     }
   };
 
@@ -138,19 +157,12 @@ function HomeworksContent() {
     setUploading(true);
 
     try {
-      const fileExt = selectedFile.name.split('.').pop();
-      const fileName = `${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExt}`;
-      const filePath = `${user.id}/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('homework_files')
-        .upload(filePath, selectedFile);
-
-      if (uploadError) throw new Error(`Dosya yüklenemedi: ${uploadError.message}`);
-
-      const { data: { publicUrl } } = supabase.storage
-        .from('homework_files')
-        .getPublicUrl(filePath);
+      const { publicUrl } = await uploadSecureFile({
+        file: selectedFile,
+        bucket: 'homework_files',
+        kind: 'document',
+        maxBytes: MAX_DOCUMENT_BYTES,
+      });
 
       const categoryValue = (formData.exam_type || 'Vize').trim();
       const newHomework = {
@@ -305,7 +317,7 @@ function HomeworksContent() {
             <form onSubmit={handleUpload} className="space-y-4 py-2">
               <div className="space-y-2">
                 <label className="text-sm font-medium">Dosya</label>
-                <Input type="file" onChange={handleFileChange} accept=".pdf,.doc,.docx,.zip,.png,.jpg,.jpeg" required />
+                <Input type="file" onChange={handleFileChange} accept={DOCUMENT_INPUT_ACCEPT} required />
               </div>
               
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
