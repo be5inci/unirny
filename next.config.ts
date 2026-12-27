@@ -15,12 +15,27 @@ try {
 
 const isDev = process.env.NODE_ENV !== "production";
 
+const imgSources = Array.from(
+  new Set(
+    [
+      "'self'",
+      "data:",
+      "blob:",
+      supabaseOrigin,
+      "https://atgwxdjjhwgchyerzpnj.supabase.co",
+      "https://*.supabase.co",
+      "https://lh3.googleusercontent.com",
+      "https://ui-avatars.com",
+    ].filter(Boolean)
+  )
+);
+
 const cspDirectives = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "img-src 'self' data: blob: https:",
+  `img-src ${imgSources.join(" ")}`,
   `connect-src 'self' ${[supabaseOrigin, supabaseWsOrigin, "https://*.supabase.co", "wss://*.supabase.co"].filter(Boolean).join(" ")}`,
   `media-src 'self' blob: ${[supabaseOrigin, "https://*.supabase.co"].filter(Boolean).join(" ")}`,
   "object-src 'none'",
@@ -55,6 +70,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   images: {
     formats: ["image/avif", "image/webp"],
     remotePatterns: [
